@@ -13,17 +13,27 @@ export interface CardTheme {
     isDefault?: boolean;
 }
 
+// A card back: a lattice of diamonds in `line` over a lit `base` colour, with a monogram-sized centre glow.
+const cardBack = (base: string, light: string, dark: string, line: string): string => {
+    const svg =
+        `<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18'>` +
+        `<path d='M9 0 18 9 9 18 0 9Z' fill='none' stroke='${line}' stroke-width='1.1'/>` +
+        `<circle cx='9' cy='9' r='1.4' fill='${line}'/></svg>`;
+    return `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}") 0 0 / 18px 18px, ` +
+        `radial-gradient(120% 90% at 50% 18%, ${light} 0%, ${base} 55%, ${dark} 100%)`;
+};
+
 // Define available themes
 export const themes: CardTheme[] = [
     {
         id: 'classic',
         name: 'Classic Street',
         emoji: '💙',
-        description: 'High-contrast deep royal table',
-        cardBackStyle: 'linear-gradient(45deg, #2563eb 25%, transparent 25%, transparent 75%, #2563eb 75%)',
-        cardBackColor: '#1d4ed8',
-        cardFaceStyle: 'bg-white',
-        tableBackground: 'from-slate-950 via-indigo-950 to-purple-950',
+        description: 'Night street, navy and gold',
+        cardBackStyle: cardBack('#16306b', '#2347a0', '#0b1a42', 'rgba(255,205,110,0.5)'),
+        cardBackColor: '#16306b',
+        cardFaceStyle: 'bg-stone-50',
+        tableBackground: 'from-stone-950 via-[#18121f] to-slate-950',
         isDefault: true,
     },
     {
@@ -31,8 +41,8 @@ export const themes: CardTheme[] = [
         name: 'Midnight Dark',
         emoji: '🌙',
         description: 'Ultra-high contrast obsidian',
-        cardBackStyle: 'linear-gradient(45deg, #1f2937 25%, transparent 25%, transparent 75%, #1f2937 75%)',
-        cardBackColor: '#090d16',
+        cardBackStyle: cardBack('#10141f', '#1d2535', '#05070c', 'rgba(148,163,184,0.38)'),
+        cardBackColor: '#10141f',
         cardFaceStyle: 'bg-slate-900 text-white',
         tableBackground: 'from-zinc-950 via-neutral-900 to-black',
     },
@@ -41,8 +51,8 @@ export const themes: CardTheme[] = [
         name: 'Neon Nights',
         emoji: '🌈',
         description: 'Deep cyberpunk contrast',
-        cardBackStyle: 'linear-gradient(135deg, #a21caf, #0284c7, #7e22ce)',
-        cardBackColor: '#0f172a',
+        cardBackStyle: cardBack('#5b1a8a', '#a21caf', '#1b0b3a', 'rgba(103,232,249,0.6)'),
+        cardBackColor: '#3b0f66',
         cardFaceStyle: 'bg-slate-950 text-white border-2 border-cyan-400',
         tableBackground: 'from-slate-950 via-fuchsia-950 to-indigo-950',
         unlockCondition: 'Win 10 games',
@@ -52,8 +62,8 @@ export const themes: CardTheme[] = [
         name: 'Vintage Casino',
         emoji: '🎰',
         description: 'Classic deep casino felt',
-        cardBackStyle: 'repeating-linear-gradient(45deg, #7c2d12 0px, #7c2d12 10px, #9a3412 10px, #9a3412 20px)',
-        cardBackColor: '#7c2d12',
+        cardBackStyle: cardBack('#7a1f12', '#a93a22', '#3f0d07', 'rgba(250,214,140,0.55)'),
+        cardBackColor: '#7a1f12',
         cardFaceStyle: 'bg-amber-50 border-amber-800',
         tableBackground: 'from-emerald-950 via-green-950 to-slate-950',
         unlockCondition: 'Win 25 games',
@@ -63,8 +73,8 @@ export const themes: CardTheme[] = [
         name: 'Zen Garden',
         emoji: '🎋',
         description: 'Deep calm emerald felt',
-        cardBackStyle: 'linear-gradient(180deg, #065f46, #047857)',
-        cardBackColor: '#065f46',
+        cardBackStyle: cardBack('#0b5a45', '#14805f', '#05301f', 'rgba(167,243,208,0.45)'),
+        cardBackColor: '#0b5a45',
         cardFaceStyle: 'bg-emerald-50 border-emerald-700',
         tableBackground: 'from-teal-950 via-emerald-950 to-slate-950',
         unlockCondition: 'Complete Pacifist challenge',
@@ -74,8 +84,8 @@ export const themes: CardTheme[] = [
         name: 'Royal Gold',
         emoji: '👑',
         description: 'Regal deep gold & espresso',
-        cardBackStyle: 'linear-gradient(135deg, #b45309, #d97706, #92400e)',
-        cardBackColor: '#92400e',
+        cardBackStyle: cardBack('#5a3410', '#8a5a1c', '#24130a', 'rgba(252,211,77,0.6)'),
+        cardBackColor: '#5a3410',
         cardFaceStyle: 'bg-amber-50 border-2 border-amber-600',
         tableBackground: 'from-stone-950 via-amber-950 to-slate-950',
         unlockCondition: 'Complete Perfect Game challenge',

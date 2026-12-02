@@ -1,0 +1,172 @@
+/* jackattack/street.css - the look of Jack Attack Street: a lit table, real-feeling cards, signage type. */
+
+:root {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --paper: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .3 0 0 0 0 .2 0 0 0 .22 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E");
+  --lamp: 255, 218, 160;
+}
+
+/* ---------- Table ---------- */
+
+/* Light pool from a lamp above the table, falling off to a dark room. */
+.table-surface {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 64% 50% at 50% 44%, rgba(var(--lamp), 0.24), rgba(var(--lamp), 0.07) 50%, transparent 74%),
+    radial-gradient(ellipse 125% 105% at 50% 42%, transparent 48%, rgba(0, 0, 0, 0.78) 100%);
+}
+.table-surface::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--grain);
+  opacity: 0.1;
+  mix-blend-mode: overlay;
+}
+
+/* The table itself: a padded rail with a stitched inner line. */
+.table-rim {
+  position: absolute;
+  left: 50%;
+  top: 43%;
+  width: min(94vw, 1040px);
+  height: min(60vh, 520px);
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 30%, rgba(255, 255, 255, 0.075), rgba(0, 0, 0, 0.3) 88%);
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 255, 255, 0.12),
+    inset 0 0 0 15px rgba(0, 0, 0, 0.26),
+    inset 0 0 0 17px rgba(255, 255, 255, 0.08),
+    inset 0 34px 70px rgba(0, 0, 0, 0.4),
+    0 46px 90px -24px rgba(0, 0, 0, 0.75);
+}
+.table-rim::after {
+  content: '';
+  position: absolute;
+  inset: 30px;
+  border-radius: 999px;
+  border: 2px dashed rgba(255, 255, 255, 0.11);
+}
+
+/* ---------- Cards ---------- */
+
+.pc {
+  background-image:
+    var(--paper),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0) 38%, rgba(0, 0, 0, 0.07));
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 1px 2px rgba(0, 0, 0, 0.45),
+    0 9px 14px -5px rgba(0, 0, 0, 0.6),
+    0 20px 30px -14px rgba(0, 0, 0, 0.5);
+}
+.pc-dark {
+  background-image:
+    var(--paper),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 40%, rgba(0, 0, 0, 0.25));
+}
+.pc-playable {
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.14),
+    0 0 0 3px #fde047,
+    0 0 26px 5px rgba(253, 224, 71, 0.5),
+    0 16px 26px -8px rgba(0, 0, 0, 0.65);
+}
+.pc-stack {
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.14),
+    0 0 0 3px #f87171,
+    0 0 26px 5px rgba(248, 113, 113, 0.55),
+    0 16px 26px -8px rgba(0, 0, 0, 0.65);
+}
+/* Court cards get a hatched panel behind the letter. */
+.pc-frame {
+  border: 2px solid currentColor;
+  border-radius: 8px;
+  opacity: 0.3;
+  background: repeating-linear-gradient(45deg, currentColor 0 1px, transparent 1px 7px);
+}
+.pc-pip {
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.35)) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25));
+}
+
+/* ---------- Plaques, panels, signs ---------- */
+
+/* A small brass-edged label, used for counts and player names. */
+.plaque {
+  background: linear-gradient(180deg, rgba(40, 34, 52, 0.96), rgba(16, 14, 26, 0.96));
+  border: 1px solid rgba(255, 220, 160, 0.3);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 2px 0 rgba(0, 0, 0, 0.55),
+    0 8px 14px -6px rgba(0, 0, 0, 0.7);
+}
+.plaque-active {
+  background: linear-gradient(180deg, #fde68a, #f59e0b);
+  border: 1px solid #fff2c2;
+  color: #1c1204;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 2px 0 #92400e,
+    0 0 24px 2px rgba(251, 191, 36, 0.5);
+}
+
+/* Home screen panels: dark enamel instead of frosted glass. */
+.panel {
+  position: relative;
+  background: linear-gradient(180deg, rgba(36, 31, 50, 0.94), rgba(17, 15, 28, 0.96));
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 3px 0 rgba(0, 0, 0, 0.6),
+    0 30px 50px -22px rgba(0, 0, 0, 0.85);
+}
+.panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: var(--grain);
+  opacity: 0.06;
+  mix-blend-mode: overlay;
+  pointer-events: none;
+}
+
+/* Neon tube lettering for the logo. */
+.neon-title {
+  font-family: 'Bungee', 'Outfit', system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  color: #fff4d1;
+  text-shadow:
+    0 0 2px #fff,
+    0 0 8px #ffd27a,
+    0 0 22px #ff9d1c,
+    0 0 46px rgba(255, 94, 38, 0.65);
+}
+.sign-text {
+  font-family: 'Bungee', 'Outfit', system-ui, sans-serif;
+  letter-spacing: 0.04em;
+}
+
+/* Warm the page behind everything: a faint wash instead of a flat gradient. */
+.street-bg-wash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 14% 18%, rgba(255, 170, 60, 0.13), transparent 40%),
+    radial-gradient(circle at 86% 82%, rgba(236, 72, 153, 0.12), transparent 44%);
+}
+.street-bg-wash::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--grain);
+  opacity: 0.08;
+  mix-blend-mode: overlay;
+}

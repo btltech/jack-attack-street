@@ -3,14 +3,14 @@
 import React, { useState, useEffect } from 'react';
 
 export interface GameRules {
-    enableAttack2: boolean;      // 2s make opponents pick up 2
+    enableAttack2: boolean;      // 2s make the next player pick up 2
     enableBlackJack: boolean;    // Black Jacks = pick up 5
-    enableSkip: boolean;         // 8s skip next player
-    enableReverse: boolean;      // Aces reverse direction
-    enableWild: boolean;         // Queens are wild (choose suit)
-    enableSwap: boolean;         // Kings swap hands
-    enablePeek: boolean;         // 7s peek at opponent card
-    enableStacking: boolean;     // Can stack attack cards
+    enableSkip: boolean;         // 8s: the next player misses a go
+    enableReverse: boolean;      // Kings reverse the direction of play
+    enableQueenCover: boolean;   // Queens must be covered
+    enableStacking: boolean;     // Attack cards can be answered
+    queenCover: 'suit' | 'any';  // Cover a Queen with the same suit, or with any card
+    twoDefence: 'two' | 'jack';  // A 2 is answered by a 2, or by a 2 or a Black / Red Jack
 }
 
 const defaultRules: GameRules = {
@@ -18,19 +18,26 @@ const defaultRules: GameRules = {
     enableBlackJack: true,
     enableSkip: true,
     enableReverse: true,
-    enableWild: true,
-    enableSwap: true,
-    enablePeek: true,
+    enableQueenCover: true,
     enableStacking: true,
+    queenCover: 'suit',
+    twoDefence: 'two',
 };
 
-const RULES_STORAGE_KEY = 'jack-attack-custom-rules';
+// v2: the card powers changed (Kings reverse, Queens are covered), so older saved choices are not reused.
+const RULES_STORAGE_KEY = 'jack-attack-custom-rules-v2';
 
 export const loadRules = (): GameRules => {
     try {
         const saved = localStorage.getItem(RULES_STORAGE_KEY);
         if (saved) {
-            return { ...defaultRules, ...JSON.parse(saved) };
+            const parsed = JSON.parse(saved);
+            return {
+                ...defaultRules,
+                ...parsed,
+                queenCover: parsed.queenCover === 'any' ? 'any' : 'suit',
+                twoDefence: parsed.twoDefence === 'jack' ? 'jack' : 'two',
+            };
         }
     } catch (e) {
         console.error('Failed to load rules:', e);
@@ -76,6 +83,43 @@ const RuleToggle: React.FC<RuleToggleProps> = ({ label, emoji, description, enab
     </div>
 );
 
+type ToggleKey = 'enableAttack2' | 'enableBlackJack' | 'enableSkip' | 'enableReverse' | 'enableQueenCover' | 'enableStacking';
+
+interface RuleChoiceProps<T extends string> {
+    label: string;
+    emoji: string;
+    value: T;
+    options: Array<{ value: T; label: string; description: string }>;
+    onChange: (value: T) => void;
+}
+
+// Pick one version of a rule (for example "same suit" or "any card").
+function RuleChoice<T extends string>({ label, emoji, value, options, onChange }: RuleChoiceProps<T>) {
+    const current = options.find(o => o.value === value);
+    return (
+        <div className="py-3 border-t border-white/10 mt-2">
+            <div className="flex items-center gap-2 mb-2">
+                <span className="text-xl">{emoji}</span>
+                <div className="font-bold text-sm">{label}</div>
+            </div>
+            <div className="flex gap-2" role="radiogroup" aria-label={label}>
+                {options.map(o => (
+                    <button
+                        key={o.value}
+                        role="radio"
+                        aria-checked={o.value === value}
+                        onClick={() => onChange(o.value)}
+                        className={`flex-1 rounded-xl px-2 py-2 text-xs font-bold border-2 transition-all ${o.value === value ? 'bg-green-500 border-green-300 text-white' : 'bg-white/10 border-white/20 text-purple-200'}`}
+                    >
+                        {o.label}
+                    </button>
+                ))}
+            </div>
+            {current && <div className="text-xs text-purple-300 mt-2">{current.description}</div>}
+        </div>
+    );
+}
+
 interface CustomRulesModalProps {
     onClose: () => void;
     rules: GameRules;
@@ -96,7 +140,7 @@ const CustomRulesModal: React.FC<CustomRulesModalProps> = ({ onClose, rules, onR
         return () => document.removeEventListener('keydown', handleKeyDown);
     }, [onClose]);
 
-    const handleChange = (key: keyof GameRules, value: boolean) => {
+    const handleChange = (key: keyof GameRules, value: boolean | string) => {
         const newRules = { ...localRules, [key]: value };
         setLocalRules(newRules);
     };
@@ -111,15 +155,13 @@ const CustomRulesModal: React.FC<CustomRulesModalProps> = ({ onClose, rules, onR
         setLocalRules(defaultRules);
     };
 
-    const ruleItems: Array<{ key: keyof GameRules; label: string; emoji: string; description: string }> = [
-        { key: 'enableAttack2', label: '+2 Attack', emoji: '💥', description: 'Play 2 to make opponent draw 2' },
-        { key: 'enableBlackJack', label: 'Black Jack Attack', emoji: '🔥', description: 'Black Jacks force +5 pickup' },
-        { key: 'enableSkip', label: 'Skip (8s)', emoji: '🚫', description: '8s skip the next player' },
-        { key: 'enableReverse', label: 'Reverse (Aces)', emoji: '↩️', description: 'Aces reverse play direction' },
-        { key: 'enableWild', label: 'Wild (Queens)', emoji: '👑', description: 'Queens can be played on any card' },
-        { key: 'enableSwap', label: 'Swap (Kings)', emoji: '🤴', description: 'Kings swap hands with opponent' },
-        { key: 'enablePeek', label: 'Peek (7s)', emoji: '👁️', description: '7s peek at opponent card' },
-        { key: 'enableStacking', label: 'Attack Stacking', emoji: '📚', description: 'Stack +2/+5 cards to deflect' },
+    const ruleItems: Array<{ key: ToggleKey; label: string; emoji: string; description: string }> = [
+        { key: 'enableAttack2', label: '+2 Attack', emoji: '💥', description: 'Play a 2 to make the next player pick up 2' },
+        { key: 'enableBlackJack', label: 'Black Jack Attack', emoji: '🔥', description: 'Black Jacks force a pick up of 5' },
+        { key: 'enableSkip', label: 'Miss a Go (8s)', emoji: '🚫', description: '8s make the next player miss a go' },
+        { key: 'enableReverse', label: 'Reverse (Kings)', emoji: '↩️', description: 'Kings reverse the direction of play' },
+        { key: 'enableQueenCover', label: 'Cover the Queen', emoji: '👑', description: 'After a Queen you must cover it, or pick up one card' },
+        { key: 'enableStacking', label: 'Answer Attacks', emoji: '📚', description: 'Answer a 2 or Black Jack instead of picking up' },
     ];
 
     return (
@@ -136,7 +178,7 @@ const CustomRulesModal: React.FC<CustomRulesModalProps> = ({ onClose, rules, onR
                     </button>
 
                     <h3 className="text-2xl font-black text-center text-yellow-400">⚙️ Custom Rules</h3>
-                    <p className="text-sm text-purple-300 text-center mt-2">Toggle special card abilities on/off</p>
+                    <p className="text-sm text-purple-300 text-center mt-2">Choose which version of the rules you play</p>
                 </div>
 
                 {/* Scrollable Content */}
@@ -152,6 +194,26 @@ const CustomRulesModal: React.FC<CustomRulesModalProps> = ({ onClose, rules, onR
                                 onChange={(val) => handleChange(item.key, val)}
                             />
                         ))}
+                        <RuleChoice
+                            label="How a Queen is covered"
+                            emoji="👑"
+                            value={localRules.queenCover}
+                            options={[
+                                { value: 'suit', label: 'Same suit', description: 'Cover it with a card of the Queen’s suit (or another Queen).' },
+                                { value: 'any', label: 'Any card', description: 'Cover it with any card you like.' },
+                            ]}
+                            onChange={(v) => handleChange('queenCover', v)}
+                        />
+                        <RuleChoice
+                            label="What answers a 2"
+                            emoji="💥"
+                            value={localRules.twoDefence}
+                            options={[
+                                { value: 'two', label: 'A 2', description: 'Only another 2 passes the pick-up on.' },
+                                { value: 'jack', label: '2 or a Jack', description: 'A 2, a Black Jack (adds 5) or a Red Jack (cancels it) can answer.' },
+                            ]}
+                            onChange={(v) => handleChange('twoDefence', v)}
+                        />
                     </div>
                 </div>
 

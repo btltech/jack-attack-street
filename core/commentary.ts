@@ -52,25 +52,18 @@ const LOSE_LINES: Commentary[] = [
     { text: "Next time...", emoji: "😈" },
 ];
 
-// Queen (wild) lines
-const WILD_LINES: Commentary[] = [
-    { text: "I choose my destiny!", emoji: "👑" },
-    { text: "How about THIS suit?", emoji: "🃏" },
-    { text: "Wild card baby!", emoji: "🎰" },
+// Queen (must be covered) lines
+const QUEEN_LINES: Commentary[] = [
+    { text: "Bow to the Queen!", emoji: "👑" },
+    { text: "Cover her if you can!", emoji: "🃏" },
+    { text: "Long live the Queen!", emoji: "🎰" },
 ];
 
-// King (swap) lines
-const SWAP_LINES: Commentary[] = [
-    { text: "Gimme those cards!", emoji: "🤴" },
-    { text: "Trade ya!", emoji: "🔄" },
-    { text: "Your hand looks better!", emoji: "👀" },
-];
-
-// Seven (peek) lines
-const PEEK_LINES: Commentary[] = [
-    { text: "I see you...", emoji: "👁️" },
-    { text: "Interesting cards!", emoji: "🔍" },
-    { text: "Now I know your secrets!", emoji: "🕵️" },
+// King (reverse) lines
+const REVERSE_LINES: Commentary[] = [
+    { text: "Turning it around!", emoji: "🤴" },
+    { text: "Other way round!", emoji: "🔄" },
+    { text: "Back you go!", emoji: "↩️" },
 ];
 
 // Draw lines - when bot has to draw
@@ -97,9 +90,8 @@ export type CommentaryType =
     | 'skip'
     | 'win'
     | 'lose'
-    | 'wild'
-    | 'swap'
-    | 'peek'
+    | 'queen'
+    | 'reverse'
     | 'draw'
     | 'almost_win';
 
@@ -110,9 +102,8 @@ export const getCommentary = (type: CommentaryType): Commentary => {
         case 'skip': return getRandomLine(SKIP_LINES);
         case 'win': return getRandomLine(WIN_LINES);
         case 'lose': return getRandomLine(LOSE_LINES);
-        case 'wild': return getRandomLine(WILD_LINES);
-        case 'swap': return getRandomLine(SWAP_LINES);
-        case 'peek': return getRandomLine(PEEK_LINES);
+        case 'queen': return getRandomLine(QUEEN_LINES);
+        case 'reverse': return getRandomLine(REVERSE_LINES);
         case 'draw': return getRandomLine(DRAW_LINES);
         case 'almost_win': return getRandomLine(ALMOST_WIN_LINES);
         default: return { text: "...", emoji: "🤔" };
@@ -131,14 +122,11 @@ export const getCommentaryForAction = (
     if (action.includes('SKIP')) {
         return 'skip';
     }
-    if (action.includes('WILD') || action.includes('Changed suit')) {
-        return 'wild';
+    if (action.includes('Queen!') || action.includes('Changed suit')) {
+        return 'queen';
     }
-    if (action.includes('SWAP') || action.includes('swapped')) {
-        return 'swap';
-    }
-    if (action.includes('PEEK') || action.includes('Saw')) {
-        return 'peek';
+    if (action.includes('Reverse')) {
+        return 'reverse';
     }
     if (action.includes('drew') || action.includes('pick up')) {
         return 'draw';

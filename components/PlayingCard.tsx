@@ -1,7 +1,10 @@
 // components/PlayingCard.tsx - Large, WCAG-accessible street-arcade playing card with power-card styling
 import React from 'react';
 import { Card, Rank, Suit } from '../core/types';
+import { themes } from '../core/themes';
 import type { CardTheme } from '../core/themes';
+
+const defaultBackTheme: CardTheme = themes.find(t => t.isDefault) ?? themes[0];
 
 const SUIT_NAMES: Record<Suit, string> = {
   [Suit.Hearts]: 'Hearts',
@@ -17,20 +20,14 @@ const RANK_NAMES: Record<Rank, string> = {
   [Rank.Ace]: 'Ace',
 };
 
+// The back of a card: a themed lattice, a pale border and a soft drop shadow.
 export const getThemeCardBackStyle = (theme?: CardTheme): React.CSSProperties => {
-  if (!theme) {
-    return {
-      background:
-        'linear-gradient(45deg, #2563eb 25%, transparent 25%, transparent 75%, #2563eb 75%, #2563eb), linear-gradient(45deg, #2563eb 25%, transparent 25%, transparent 75%, #2563eb 75%, #2563eb)',
-      backgroundColor: '#1d4ed8',
-      backgroundSize: '20px 20px',
-      backgroundPosition: '0 0, 10px 10px',
-    };
-  }
+  const t = theme ?? defaultBackTheme;
   return {
-    background: theme.cardBackStyle,
-    backgroundColor: theme.cardBackColor,
-    backgroundSize: theme.id === 'classic' || theme.id === 'dark' ? '20px 20px' : undefined,
+    background: t.cardBackStyle,
+    backgroundColor: t.cardBackColor,
+    boxShadow:
+      'inset 0 0 0 3px rgba(255,255,255,0.88), inset 0 0 0 5px rgba(0,0,0,0.35), 0 2px 3px rgba(0,0,0,0.45), 0 12px 20px -6px rgba(0,0,0,0.65)',
   };
 };
 
@@ -64,18 +61,18 @@ const getPowerMeta = (card: Card): { label: string; aria: string; badgeClass: st
   }
   if (card.rank === Rank.Queen) {
     return {
-      label: '👑 WILD',
-      aria: 'Wild suit changer',
+      label: '👑 COVER',
+      aria: 'Queen: must be covered',
       badgeClass: 'bg-purple-700 text-white',
       cardAccent: 'border-purple-500',
     };
   }
   if (card.rank === Rank.King) {
     return {
-      label: '🤴 SWAP',
-      aria: 'Swap hands',
-      badgeClass: 'bg-amber-400 text-slate-950',
-      cardAccent: 'border-amber-500',
+      label: '↩️ REVERSE',
+      aria: 'Reverse direction',
+      badgeClass: 'bg-indigo-700 text-white',
+      cardAccent: 'border-indigo-400',
     };
   }
   if (card.rank === Rank.Eight) {
@@ -84,22 +81,6 @@ const getPowerMeta = (card: Card): { label: string; aria: string; badgeClass: st
       aria: 'Skip turn',
       badgeClass: 'bg-sky-700 text-white',
       cardAccent: 'border-sky-400',
-    };
-  }
-  if (card.rank === Rank.Ace) {
-    return {
-      label: '↩️ REV',
-      aria: 'Reverse direction',
-      badgeClass: 'bg-indigo-700 text-white',
-      cardAccent: 'border-indigo-400',
-    };
-  }
-  if (card.rank === Rank.Seven) {
-    return {
-      label: '👁️ PEEK',
-      aria: 'Peek opponent card',
-      badgeClass: 'bg-emerald-800 text-white',
-      cardAccent: 'border-emerald-500',
     };
   }
   return null;
@@ -117,6 +98,8 @@ interface PlayingCardProps {
   style?: React.CSSProperties;
   onClick?: (e: React.MouseEvent<HTMLElement>) => void;
 }
+
+const isCourt = (rank: Rank): boolean => rank === Rank.Jack || rank === Rank.Queen || rank === Rank.King;
 
 const PlayingCard: React.FC<PlayingCardProps> = ({
   card,
@@ -145,40 +128,57 @@ const PlayingCard: React.FC<PlayingCardProps> = ({
   const faceBg = power?.isBlackJack
     ? power.cardAccent
     : theme?.cardFaceStyle
-      ? `${theme.cardFaceStyle} ${power?.cardAccent || 'border-slate-300'}`
-      : `bg-white ${power?.cardAccent || 'border-slate-300'}`;
+      ? `${theme.cardFaceStyle} ${power?.cardAccent || 'border-stone-300'}`
+      : `bg-stone-50 ${power?.cardAccent || 'border-stone-300'}`;
 
   const cardDescription = `${RANK_NAMES[card.rank]} of ${SUIT_NAMES[card.suit]}${power ? `, ${power.aria}` : ''}${playable ? ', playable' : ''}`;
+  const court = isCourt(card.rank);
+  const faceClass = `pc ${isDarkCard ? 'pc-dark' : ''} ${faceBg}`;
+
+  // The same face is used for the hand and for the discard pile; `big` scales the centre.
+  const corner = (large?: boolean, flipped?: boolean) => (
+    <div
+      className={`flex flex-col items-center leading-[0.9] ${flipped ? 'transform rotate-180' : ''}`}
+      aria-hidden="true"
+    >
+      <span className={`font-card font-black ${large ? 'text-3xl sm:text-4xl' : 'text-[1.7rem] sm:text-3xl lg:text-4xl'} ${suitColor}`}>{card.rank}</span>
+      <span className={`${large ? 'text-3xl sm:text-4xl' : 'text-2xl sm:text-3xl lg:text-4xl'} leading-none ${suitColor}`}>{card.suit}</span>
+    </div>
+  );
+
+  const centre = (large?: boolean) => (
+    <div className={`absolute inset-0 flex items-center justify-center pointer-events-none ${suitColor}`} aria-hidden="true">
+      {court ? (
+        <>
+          <div className="pc-frame absolute inset-x-[24%] inset-y-[19%]" />
+          <span className={`relative font-card font-black ${large ? 'text-7xl sm:text-8xl' : 'text-5xl sm:text-6xl lg:text-7xl'}`} style={{ textShadow: '0 2px 0 rgba(255,255,255,0.4)' }}>
+            {card.rank}
+          </span>
+        </>
+      ) : (
+        <span className={`pc-pip ${card.rank === Rank.Ace ? (large ? 'text-[9rem]' : 'text-7xl sm:text-8xl lg:text-9xl') : (large ? 'text-8xl sm:text-9xl' : 'text-5xl sm:text-6xl lg:text-7xl')} leading-none`}>
+          {card.suit}
+        </span>
+      )}
+    </div>
+  );
 
   if (size === 'discard') {
     return (
       <div
         role="img"
         aria-label={`Top discard card: ${cardDescription}`}
-        className={`w-28 h-40 sm:w-36 sm:h-52 lg:w-40 lg:h-56 ${faceBg} rounded-2xl shadow-2xl flex flex-col items-center justify-center border-2 border-b-[8px] relative overflow-hidden select-none`}
+        className={`w-28 h-40 sm:w-36 sm:h-52 lg:w-40 lg:h-56 ${faceClass} rounded-[14px] border flex flex-col items-center justify-center relative overflow-hidden select-none`}
         style={style}
       >
-        <span className={`font-display font-black text-6xl sm:text-7xl z-10 drop-shadow-sm ${suitColor}`}>
-          {card.rank}
-        </span>
-        <span className={`absolute text-[9.5rem] opacity-10 pointer-events-none ${suitColor}`} aria-hidden="true">
-          {card.suit}
-        </span>
-
+        {centre(true)}
         {power && (
-          <span className={`z-10 mt-1.5 px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-black tracking-wide shadow ${power.badgeClass}`}>
+          <span className={`absolute bottom-[26%] z-10 px-2.5 py-0.5 rounded-md text-[11px] sm:text-xs font-black tracking-wider shadow ${power.badgeClass}`}>
             {power.label}
           </span>
         )}
-
-        <div className="absolute top-2 left-2.5 flex flex-col items-center leading-none" aria-hidden="true">
-          <span className={`font-display text-2xl sm:text-3xl font-black ${suitColor}`}>{card.rank}</span>
-          <span className={`text-3xl sm:text-4xl leading-none ${suitColor}`}>{card.suit}</span>
-        </div>
-        <div className="absolute bottom-2 right-2.5 flex flex-col items-center leading-none transform rotate-180" aria-hidden="true">
-          <span className={`font-display text-2xl sm:text-3xl font-black ${suitColor}`}>{card.rank}</span>
-          <span className={`text-3xl sm:text-4xl leading-none ${suitColor}`}>{card.suit}</span>
-        </div>
+        <div className="absolute top-2 left-2.5">{corner(true)}</div>
+        <div className="absolute bottom-2 right-2.5">{corner(true, true)}</div>
       </div>
     );
   }
@@ -191,37 +191,25 @@ const PlayingCard: React.FC<PlayingCardProps> = ({
       aria-label={cardDescription}
       aria-disabled={!playable}
       style={{ ...style, opacity: hidden ? 0 : undefined }}
-      className={`relative w-24 h-36 sm:w-28 sm:h-40 lg:w-32 lg:h-48 rounded-2xl border-2 border-b-[6px] flex flex-col justify-between p-2.5 shadow-xl transition-all duration-200 select-none overflow-hidden text-left focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white focus-visible:z-50 ${faceBg} ${
+      className={`relative w-24 h-36 sm:w-28 sm:h-40 lg:w-32 lg:h-48 rounded-[14px] border flex flex-col justify-between p-2 transition-all duration-200 select-none overflow-hidden text-left focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white focus-visible:z-50 ${faceClass} ${
         playable
-          ? 'cursor-pointer hover:scale-110 hover:-translate-y-4 hover:shadow-2xl z-40 ring-4 ring-yellow-300 ring-offset-2 ring-offset-slate-950 playable-card-glow'
-          : 'cursor-default opacity-95'
-      } ${dimmed ? 'grayscale opacity-50' : ''} ${canStack ? 'ring-red-400 animate-pulse' : ''} ${sorting ? 'sorting-card' : ''}`}
+          ? 'pc-playable cursor-pointer hover:scale-110 hover:-translate-y-4 z-40 playable-card-glow'
+          : 'cursor-default'
+      } ${dimmed ? 'grayscale opacity-50' : ''} ${canStack ? 'pc-stack animate-pulse' : ''} ${sorting ? 'sorting-card' : ''}`}
     >
-      {/* Top-left rank & suit */}
-      <div className="flex flex-col items-center leading-none self-start z-10" aria-hidden="true">
-        <span className={`font-display font-black text-2xl sm:text-3xl lg:text-4xl ${suitColor}`}>{card.rank}</span>
-        <span className={`text-2xl sm:text-3xl lg:text-4xl leading-none ${suitColor}`}>{card.suit}</span>
-      </div>
-
-      {/* Center watermark */}
-      <div className={`absolute inset-0 flex items-center justify-center text-7xl sm:text-8xl ${isDarkCard ? 'opacity-15' : 'opacity-10'} pointer-events-none ${suitColor}`} aria-hidden="true">
-        {card.suit}
-      </div>
+      <div className="self-start z-10">{corner()}</div>
+      {centre()}
 
       {/* Power Card Micro-Badge */}
       {power && (
-        <div className="absolute inset-x-1 top-1/2 -translate-y-1/2 flex justify-center pointer-events-none z-10" aria-hidden="true">
-          <span className={`px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-black tracking-tight shadow-sm whitespace-nowrap ${power.badgeClass}`}>
+        <div className="absolute inset-x-1 bottom-[22%] flex justify-center pointer-events-none z-10" aria-hidden="true">
+          <span className={`px-1.5 py-0.5 rounded-md text-[9px] sm:text-[10px] lg:text-xs font-black tracking-wider shadow whitespace-nowrap ${power.badgeClass}`}>
             {power.label}
           </span>
         </div>
       )}
 
-      {/* Bottom-right rank & suit */}
-      <div className="flex flex-col items-center leading-none self-end transform rotate-180 z-10" aria-hidden="true">
-        <span className={`font-display font-black text-2xl sm:text-3xl lg:text-4xl ${suitColor}`}>{card.rank}</span>
-        <span className={`text-2xl sm:text-3xl lg:text-4xl leading-none ${suitColor}`}>{card.suit}</span>
-      </div>
+      <div className="self-end z-10">{corner(false, true)}</div>
     </button>
   );
 };

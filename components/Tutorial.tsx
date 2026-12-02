@@ -59,7 +59,7 @@ const slides: GuideSlide[] = [
   },
   {
     title: '💥 2s = Pick Up +2 (Stackable!)',
-    content: 'Drop a 2 to make the next player draw 2 cards. They can defend by stacking another 2 on top to pass +4, +6, or +8!',
+    content: 'Drop a 2 to make the next player draw 2 cards. They can defend by stacking another 2 on top to pass +4, +6, or +8! (Custom Rules can let a Black or Red Jack answer a 2 too.)',
     visual: (
       <div className="flex items-center justify-center gap-3 py-2">
         <MiniCard rank={Rank.Two} suit={Suit.Hearts} label="+2" />
@@ -86,38 +86,35 @@ const slides: GuideSlide[] = [
     ),
   },
   {
-    title: '👑 Queen = Wild Suit Changer',
-    content: 'Play a Queen on ANY card (when not under attack) and pick the next suit! The active Wild Suit badge stays on the discard pile.',
+    title: '👑 Queen = Cover Her!',
+    content: 'After you play a Queen it is still your turn: you must cover her with a card of the same suit (or another Queen). No cover? Pick up one card and your turn ends. Custom Rules lets you play it with ANY card as the cover instead.',
     visual: (
       <div className="flex items-center justify-center gap-4 py-2">
-        <MiniCard rank={Rank.Queen} suit={Suit.Diamonds} playable label="Play Anywhere" />
+        <MiniCard rank={Rank.Queen} suit={Suit.Diamonds} label="Your Queen" />
         <span className="text-2xl font-black text-yellow-300">→</span>
-        <div className="grid grid-cols-2 gap-2 bg-black/30 p-3 rounded-2xl border border-white/20 text-2xl">
-          <span className="bg-white text-red-700 w-10 h-10 rounded-xl flex items-center justify-center font-black">♥</span>
-          <span className="bg-white text-red-700 w-10 h-10 rounded-xl flex items-center justify-center font-black">♦</span>
-          <span className="bg-white text-slate-950 w-10 h-10 rounded-xl flex items-center justify-center font-black">♣</span>
-          <span className="bg-white text-slate-950 w-10 h-10 rounded-xl flex items-center justify-center font-black">♠</span>
+        <MiniCard rank={Rank.Five} suit={Suit.Diamonds} playable label="Cover ♦" />
+        <span className="text-xs font-black text-purple-200">OR</span>
+        <div className="bg-slate-700 text-white font-display font-black text-sm px-3 py-2 rounded-2xl border-2 border-white shadow-lg">
+          Pick up 1
         </div>
       </div>
     ),
   },
   {
-    title: '🤴 King (Swap) & 👁️ 7 (Peek)',
-    content: 'A King swaps your entire hand with an opponent (instant comeback!). A 7 lets you secretly peek at one of an opponent’s cards.',
+    title: '↩️ King = Reverse',
+    content: 'Play a King to reverse the direction of play. In a 2-player game it lets you go again immediately!',
     visual: (
       <div className="flex items-center justify-center gap-5 py-2">
-        <MiniCard rank={Rank.King} suit={Suit.Spades} playable label="⇄ Swap Hands" />
-        <MiniCard rank={Rank.Seven} suit={Suit.Diamonds} playable label="👁️ Secret Peek" />
+        <MiniCard rank={Rank.King} suit={Suit.Spades} playable label="↩️ Reverse" />
       </div>
     ),
   },
   {
-    title: '🚫 8 (Skip) & ↩️ Ace (Reverse)',
-    content: 'Play an 8 to skip the next player, or an Ace to reverse direction. In a 2-player game, both let you go again immediately!',
+    title: '🚫 8 = Miss a Go',
+    content: 'Play an 8 and the next player misses their go. In a 2-player game it lets you go again immediately!',
     visual: (
       <div className="flex items-center justify-center gap-5 py-2">
-        <MiniCard rank={Rank.Eight} suit={Suit.Clubs} playable label="🚫 Skip Turn" />
-        <MiniCard rank={Rank.Ace} suit={Suit.Hearts} playable label="↩️ Reverse" />
+        <MiniCard rank={Rank.Eight} suit={Suit.Clubs} playable label="🚫 Miss a Go" />
       </div>
     ),
   },

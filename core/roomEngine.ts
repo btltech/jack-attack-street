@@ -61,6 +61,7 @@ export interface GameView {
   current: number;
   pendingSuitChoice: boolean;
   pendingSwap: boolean;
+  coverRequired: boolean;
   lastAction: string;
   winner: number | null;
   deadline: number;
@@ -198,7 +199,7 @@ export const act = (
       if (choosing) return fail('Finish your power card first');
       const card = g.players[seat].hand.find(c => c.id === msg.cardId);
       if (!card) return fail('Card not in your hand');
-      if (!isValidMove(card, topCard(g), g.pendingPickup, g.chosenSuit)) return fail('Illegal move');
+      if (!isValidMove(card, topCard(g), g.pendingPickup, g.chosenSuit, undefined, g.coverRequired)) return fail('Illegal move');
       g = playCard(g, card.id);
       break;
     }
@@ -282,6 +283,7 @@ export const view = (room: RoomData, id: string): View => {
       current: g.currentPlayerIndex,
       pendingSuitChoice: g.pendingSuitChoice,
       pendingSwap: g.pendingSwap,
+      coverRequired: g.coverRequired,
       lastAction: g.lastAction,
       winner: g.winnerId ? g.players.findIndex(p => p.id === g.winnerId) : null,
       deadline: room.deadline,

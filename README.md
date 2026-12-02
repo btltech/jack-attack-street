@@ -46,6 +46,17 @@ The Worker only sends CORS headers to an allow-list of origins (the production s
 and `localhost` / `127.0.0.1` for development). To add another origin, edit `ALLOWED_ORIGINS` in
 `worker/src/index.ts`.
 
+## Jack Attack Street card rules
+
+Each player is dealt 7 cards and the first to get rid of them all wins. The rules live in `core/game.ts` (the online rooms in `core/roomEngine.ts` use the same code):
+
+- **King** reverses the direction of play (with two players you go again). The Ace and 7 are ordinary cards.
+- **Queen** must be covered: you play again straight away with a card of the Queen's suit (or another Queen), or pick up one card and your turn ends. Version choice: `queenCover: 'any'` lets any card cover it.
+- **Black Jack** (J♠ / J♣) makes the next player pick up 5, and stacks. **Red Jack** (J♥ / J♦) cancels a Black Jack attack.
+- **8** makes the next player miss a go. **2** makes the next player pick up 2, and stacks. Version choice: `twoDefence: 'jack'` lets a Black Jack (adds 5) or Red Jack (cancels it) answer a 2 as well.
+
+Offline games read these choices from Custom Rules; online rooms and the Daily Seed Challenge always use the defaults (Queen covered by the same suit, a 2 answered by a 2). `npm run test:rules` checks every rule and plays 480 whole bot games in all four versions.
+
 ## Street Dice
 
 A 60-second daily game: five rounds, roll two dice, bank before a 1 busts the pot. Everyone gets the same

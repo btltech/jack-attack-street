@@ -80,7 +80,8 @@ export interface GameState {
   chosenSuit: Suit | null;         // The suit chosen after Queen
   peekingCard: Card | null;        // 7 played - showing one opponent card
   peekingPlayerId: string | null;  // The player whose card is being peeked
-  pendingSwap: boolean;            // King played - waiting to choose player to swap with
+  pendingSwap: boolean;            // Dormant: only the legacy hand-swap power can set this
+  coverRequired: boolean;          // Queen played - the same player must cover it (or pick up one card)
 
   // Tournament mode
   tournamentConfig: TournamentConfig | null;

@@ -301,7 +301,7 @@ const App: React.FC = () => {
     // Handle bot's pending power-up choices
     if (gameState.pendingSuitChoice && gameState.players[gameState.currentPlayerIndex].isBot) {
       const timer = setTimeout(() => {
-        showCommentary('wild', getPlayerPosition(gameState.currentPlayerIndex, gameState.players.length) as 'top' | 'left' | 'right');
+        showCommentary('queen', getPlayerPosition(gameState.currentPlayerIndex, gameState.players.length) as 'top' | 'left' | 'right');
         const newState = botChooseSuit(gameState);
         setGameState(newState);
       }, 1000);
@@ -310,7 +310,7 @@ const App: React.FC = () => {
 
     if (gameState.pendingSwap && gameState.players[gameState.currentPlayerIndex].isBot) {
       const timer = setTimeout(() => {
-        showCommentary('swap', getPlayerPosition(gameState.currentPlayerIndex, gameState.players.length) as 'top' | 'left' | 'right');
+        showCommentary('reverse', getPlayerPosition(gameState.currentPlayerIndex, gameState.players.length) as 'top' | 'left' | 'right');
         const newState = botChooseSwap(gameState);
         setGameState(newState);
       }, 1000);
@@ -336,7 +336,6 @@ const App: React.FC = () => {
             // Check for special cards
             const isAttackCard = cardToPlay.rank === '2' || (cardToPlay.rank === 'J' && (cardToPlay.suit === '♠' || cardToPlay.suit === '♣'));
             const isSkip = cardToPlay.rank === '8';
-            const isPeek = cardToPlay.rank === '7';
 
             triggerPlayAnimation(cardToPlay, startRect, () => {
               playCardSound();
@@ -354,13 +353,14 @@ const App: React.FC = () => {
               } else if (isAttackCard && nextState.pendingPickup > 0) {
                 triggerShake();
                 showCommentary('attack', botPosition);
-              } else if (cardToPlay.rank === 'K' && (!activeRules || activeRules.enableSwap)) {
-                setImpact({ id: Date.now(), title: '🤴 HANDS SWAPPED!', tone: 'swap' });
-                showCommentary('swap', botPosition);
+              } else if (cardToPlay.rank === 'K' && (!activeRules || activeRules.enableReverse)) {
+                setImpact({ id: Date.now(), title: '↩️ REVERSE!', tone: 'swap' });
+                showCommentary('reverse', botPosition);
+              } else if (cardToPlay.rank === 'Q' && (!activeRules || activeRules.enableQueenCover)) {
+                setImpact({ id: Date.now(), title: `👑 ${currentPlayer.name}'s QUEEN!`, subtitle: 'They must cover it or pick up one', tone: 'swap' });
+                showCommentary('queen', botPosition);
               } else if (isSkip) {
                 showCommentary('skip', botPosition);
-              } else if (isPeek) {
-                showCommentary('peek', botPosition);
               } else if (nextState.players[gameState.currentPlayerIndex]?.hand.length === 1) {
                 setImpact({ id: Date.now(), title: `⚠️ ${currentPlayer.name}: LAST CARD!`, tone: 'danger' });
                 showCommentary('almost_win', botPosition);
@@ -472,7 +472,7 @@ const App: React.FC = () => {
     }
 
     if (powerUpId === 'draw_best') {
-      const idx = gameState.deck.findIndex((c) => isValidMove(c, topCard, gameState.pendingPickup, gameState.chosenSuit, gameRules));
+      const idx = gameState.deck.findIndex((c) => isValidMove(c, topCard, gameState.pendingPickup, gameState.chosenSuit, gameRules, gameState.coverRequired));
       if (idx === -1) {
         setErrorMsg('🍀 No matching card left in the deck!');
         setTimeout(() => setErrorMsg(null), 2000);
@@ -566,7 +566,7 @@ const App: React.FC = () => {
   const handleSwapChoice = (targetPlayerId: string) => {
     if (!gameState) return;
     playClickSound();
-    showCommentary('swap', 'top');
+    showCommentary('reverse', 'top');
     const prevIdx = gameState.currentPlayerIndex;
     const newState = maybeTriggerPass(prevIdx, swapWith(gameState, targetPlayerId));
     setGameState(newState);
@@ -593,7 +593,7 @@ const App: React.FC = () => {
     const activeRules = isDailySeedRun ? undefined : gameRules;
     const topCard = gameState.discardPile[gameState.discardPile.length - 1];
     const mustPickup = gameState.pendingPickup > 0;
-    const valid = isValidMove(card, topCard, gameState.pendingPickup, gameState.chosenSuit, activeRules);
+    const valid = isValidMove(card, topCard, gameState.pendingPickup, gameState.chosenSuit, activeRules, gameState.coverRequired);
 
     if (mustPickup && !valid) {
       const isBlackJackTop = topCard.rank === Rank.Jack && (topCard.suit === Suit.Spades || topCard.suit === Suit.Clubs);
@@ -602,7 +602,9 @@ const App: React.FC = () => {
           ? '🛡️ Stacking disabled in Custom Rules — Pick Up!'
           : isBlackJackTop
             ? `🛡️ Stack a Black Jack (J♠/J♣), cancel with a Red Jack (J♥/J♦), or Pick Up!`
-            : `🛡️ Defend with a ${topCard.rank} or Pick Up!`
+            : activeRules?.twoDefence === 'jack' && topCard.rank === Rank.Two
+              ? `🛡️ Defend with a 2 or a Jack (Red Jack cancels it), or Pick Up!`
+              : `🛡️ Defend with a ${topCard.rank} or Pick Up!`
       );
       setTimeout(() => setErrorMsg(null), 2500);
       return;
@@ -638,8 +640,15 @@ const App: React.FC = () => {
         } else if (isAttackCard && rawNext.pendingPickup > 0) {
           attackCardsUsedRef.current++;
           triggerShake();
-        } else if (card.rank === 'K' && (!activeRules || activeRules.enableSwap)) {
-          setImpact({ id: Date.now(), title: '🤴 HANDS SWAPPED!', tone: 'swap' });
+        } else if (card.rank === 'K' && (!activeRules || activeRules.enableReverse)) {
+          setImpact({ id: Date.now(), title: '↩️ REVERSE!', tone: 'swap' });
+        } else if (card.rank === 'Q' && (!activeRules || activeRules.enableQueenCover)) {
+          setImpact({
+            id: Date.now(),
+            title: '👑 COVER THE QUEEN!',
+            subtitle: activeRules?.queenCover === 'any' ? 'Play any card, or pick up one' : `Play a ${card.suit} (or a Queen), or pick up one`,
+            tone: 'swap',
+          });
         } else if (rawNext.players[prevIdx]?.hand.length === 1 && !rawNext.winnerId) {
           setImpact({ id: Date.now(), title: '⚠️ LAST CARD!', subtitle: 'One more to win!', tone: 'danger' });
         }
@@ -651,9 +660,11 @@ const App: React.FC = () => {
     } else {
       const activeSuit = gameState.chosenSuit ?? topCard.suit;
       setErrorMsg(
-        gameState.chosenSuit
-          ? `🚫 Match the Wild suit (${activeSuit}) or play a Queen!`
-          : `🚫 Oops! Match ${activeSuit} or ${topCard.rank} (or play a Queen)!`
+        gameState.coverRequired
+          ? `👑 Cover your Queen with a ${activeSuit} card (or a Queen) — or tap the deck to pick up one.`
+          : gameState.chosenSuit
+            ? `🚫 Match the Wild suit (${activeSuit})!`
+            : `🚫 Oops! Match ${activeSuit} or ${topCard.rank}!`
       );
       setTimeout(() => setErrorMsg(null), 2000);
     }
@@ -675,7 +686,7 @@ const App: React.FC = () => {
         setImpact({
           id: Date.now(),
           title: '💪 COMEBACK TIME!',
-          subtitle: 'One King or Black Jack flips the whole table!',
+          subtitle: 'Keep going — your attack is coming!',
           tone: 'shield',
         });
       }
@@ -741,18 +752,8 @@ const App: React.FC = () => {
 
     return (
       <div className={`min-h-screen bg-gradient-to-br ${currentTheme.tableBackground} flex flex-col text-white font-sans relative overflow-x-hidden`}>
-        {/* Subtle Ambient Glows */}
-        <div
-          className="fixed inset-0 pointer-events-none"
-          style={{
-            background:
-              'radial-gradient(circle at 18% 22%, rgba(250, 204, 21, 0.16), transparent 42%), radial-gradient(circle at 82% 78%, rgba(236, 72, 153, 0.18), transparent 45%)',
-          }}
-        />
-        <div
-          className="fixed inset-0 opacity-10 pointer-events-none"
-          style={{ backgroundImage: 'radial-gradient(circle, #ffffff 2px, transparent 2px)', backgroundSize: '32px 32px' }}
-        />
+        {/* Warm street wash with a little grain */}
+        <div className="street-bg-wash" />
 
         {/* Top Navigation Bar */}
         <header className="relative z-20 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between gap-3 flex-wrap">
@@ -789,18 +790,18 @@ const App: React.FC = () => {
         <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center">
           <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-stretch">
             {/* LEFT COLUMN: Play Arena */}
-            <div className="lg:col-span-7 bg-white/10 backdrop-blur-md p-5 sm:p-7 rounded-[2rem] shadow-2xl border-2 border-white/20 flex flex-col justify-between">
+            <div className="panel lg:col-span-7 p-5 sm:p-7 rounded-[1.4rem] flex flex-col justify-between">
               {/* Hero Header + Fanned Power Cards */}
               <div className="flex items-center justify-between gap-4 mb-5">
                 <div className="text-left">
                   <span className="inline-block bg-black/30 text-pink-200 text-xs font-extrabold uppercase tracking-widest px-3 py-1 rounded-full border border-white/15 mb-2">
                     Street Edition • Free Online
                   </span>
-                  <h1 className="font-display text-4xl sm:text-5xl xl:text-6xl font-black leading-[0.95] tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-yellow-300 via-amber-400 to-orange-500">
+                  <h1 className="neon-title text-4xl sm:text-5xl xl:text-6xl leading-[0.95]">
                     JACK ATTACK
                   </h1>
                   <p className="text-xs sm:text-sm text-purple-100/90 mt-1.5 font-medium">
-                    Stack +2s &amp; Black Jack +5s, swap hands, play online with friends.
+                    Stack +2s &amp; Black Jack +5s, cover your Queens, play online with friends.
                   </p>
                 </div>
 
@@ -816,7 +817,7 @@ const App: React.FC = () => {
                   </div>
                   <div className="absolute left-20 top-2 w-14 h-20 rounded-xl bg-white text-purple-700 font-display font-black text-lg flex flex-col items-center justify-center shadow-xl border-2 border-purple-400 rotate-12">
                     <span>Q♦</span>
-                    <span className="text-[9px] bg-purple-600 text-white px-1.5 rounded-full mt-0.5">WILD</span>
+                    <span className="text-[9px] bg-purple-600 text-white px-1.5 rounded-full mt-0.5">COVER</span>
                   </div>
                 </div>
               </div>
@@ -960,10 +961,10 @@ const App: React.FC = () => {
                   <div className="flex flex-wrap gap-1.5">
                     <span className="bg-black/30 px-2.5 py-1 rounded-full border border-white/10">💥 <b>2</b> +2</span>
                     <span className="bg-black/30 px-2.5 py-1 rounded-full border border-amber-400/40 text-amber-200">🔥 <b>J♠/♣</b> +5</span>
-                    <span className="bg-black/30 px-2.5 py-1 rounded-full border border-white/10">👑 <b>Q</b> Wild</span>
-                    <span className="bg-black/30 px-2.5 py-1 rounded-full border border-white/10">🤴 <b>K</b> Swap</span>
-                    <span className="bg-black/30 px-2.5 py-1 rounded-full border border-white/10">🚫 <b>8</b> Skip</span>
-                    <span className="bg-black/30 px-2.5 py-1 rounded-full border border-white/10">👁️ <b>7</b> Peek</span>
+                    <span className="bg-black/30 px-2.5 py-1 rounded-full border border-white/10">👑 <b>Q</b> Cover</span>
+                    <span className="bg-black/30 px-2.5 py-1 rounded-full border border-white/10">↩️ <b>K</b> Reverse</span>
+                    <span className="bg-black/30 px-2.5 py-1 rounded-full border border-white/10">🚫 <b>8</b> Miss a go</span>
+                    <span className="bg-black/30 px-2.5 py-1 rounded-full border border-rose-400/40 text-rose-200">🛡️ <b>J♥/♦</b> Cancel</span>
                   </div>
                   <button
                     onClick={() => { playClickSound(); setShowCustomRules(true); }}
@@ -979,7 +980,7 @@ const App: React.FC = () => {
             <div className="lg:col-span-5 flex flex-col gap-4 justify-between">
               {/* Street Profile Card */}
               {stats && rankInfo && (
-                <div className="bg-white/10 backdrop-blur-md p-5 rounded-[2rem] shadow-2xl border-2 border-white/20">
+                <div className="panel p-5 rounded-[1.4rem]">
                   <div className="flex items-center justify-between gap-3 mb-3">
                     <div className="flex items-center gap-2.5">
                       <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-yellow-400 to-orange-500 flex items-center justify-center text-2xl shadow-lg border-b-4 border-orange-700">
@@ -1056,7 +1057,7 @@ const App: React.FC = () => {
               )}
 
               {/* Daily Seed & Daily Challenge Card */}
-              <div className="bg-white/10 backdrop-blur-md p-5 rounded-[2rem] shadow-2xl border-2 border-yellow-400/40 flex-1 flex flex-col justify-between gap-3">
+              <div className="panel p-5 rounded-[1.4rem] flex-1 flex flex-col justify-between gap-3" style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,0.09), inset 0 0 0 1px rgba(251,191,36,0.35), 0 3px 0 rgba(0,0,0,0.6), 0 30px 50px -22px rgba(0,0,0,0.85)" }}>
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-left">
                     <div className="text-xs font-extrabold uppercase tracking-wider text-yellow-300">Same Deck Worldwide</div>
@@ -1442,11 +1443,9 @@ const App: React.FC = () => {
     <div className={`min-h-screen bg-gradient-to-br ${currentTheme.tableBackground} text-white overflow-hidden relative font-sans select-none touch-none ${isShaking ? 'animate-shake' : ''} ${anyLastCard ? 'ring-inset ring-4 ring-red-500/60' : ''}`}
       style={isShaking ? { animation: 'shake 0.5s cubic-bezier(.36,.07,.19,.97) both' } : {}}
     >
-      {/* Center Table Spotlight */}
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{ background: 'radial-gradient(circle at 50% 45%, rgba(255,255,255,0.12) 0%, transparent 55%)' }}
-      />
+      {/* Lamp-lit room and the table itself */}
+      <div className="table-surface" />
+      <div className="table-rim" />
 
       {/* Arcade Impact Callout */}
       <ImpactBanner event={impact} onDone={() => setImpact(null)} />
@@ -1558,9 +1557,6 @@ const App: React.FC = () => {
         />
       )}
 
-      {/* Background Pattern */}
-      <div className="absolute inset-0 opacity-10 pointer-events-none" style={{ backgroundImage: 'radial-gradient(circle, #ffffff 2px, transparent 2px)', backgroundSize: '30px 30px' }}></div>
-
       {flyingCard && (
         <FlyingCardComponent
           card={flyingCard.card}
@@ -1574,13 +1570,13 @@ const App: React.FC = () => {
       {/* TOP BAR */}
       <div className="absolute top-0 left-0 right-0 p-2 sm:p-4 flex justify-between items-start z-50 pointer-events-none">
         <div className="pointer-events-auto flex items-center gap-2">
-          <div className="bg-black/30 backdrop-blur px-3 sm:px-4 py-2 rounded-full text-white font-bold border border-white/20 flex items-center gap-2" aria-label={gameState.direction === 1 ? 'Play direction: clockwise' : 'Play direction: reversed'}>
+          <div className="plaque px-3 sm:px-4 py-2 rounded-lg text-amber-50 font-bold flex items-center gap-2" aria-label={gameState.direction === 1 ? 'Play direction: clockwise' : 'Play direction: reversed'}>
             <span className="text-xl">{gameState.direction === 1 ? '➡️' : '⬅️'}</span>
             <span className="hidden sm:inline">{gameState.direction === 1 ? 'Clockwise' : 'Reverse'}</span>
           </div>
           <button
             onClick={() => setSoundModeState(cycleSoundMode())}
-            className={`backdrop-blur px-3 py-2 rounded-full font-bold border transition-all text-xl ${soundMode === 'off' ? 'bg-black/30 border-white/20' : 'bg-green-500/50 border-green-400'}`}
+            className={`plaque px-3 py-2 rounded-lg font-bold transition-all text-xl ${soundMode === 'off' ? 'opacity-70' : 'plaque-active'}`}
             title="Sound: effects → effects + music → off"
             aria-label={
               soundMode === 'sfx' ? 'Sound effects on - click to add music'
@@ -1592,7 +1588,7 @@ const App: React.FC = () => {
           </button>
           <button
             onClick={() => setHintsEnabled(!hintsEnabled)}
-            className={`backdrop-blur px-3 py-2 rounded-full font-bold border transition-all text-xl ${hintsEnabled ? 'bg-green-500/50 border-green-400' : 'bg-black/30 border-white/20'
+            className={`plaque px-3 py-2 rounded-lg font-bold transition-all text-xl ${hintsEnabled ? 'plaque-active' : 'opacity-70'
               }`}
             title="Show a tip for this turn"
             aria-label={hintsEnabled ? 'Hints enabled - click to disable' : 'Hints disabled - click to enable'}
@@ -1625,17 +1621,17 @@ const App: React.FC = () => {
               disabled={!isPlayerTurn}
               aria-label={mustPickup ? `Pick up ${gameState.pendingPickup} penalty cards` : `Draw a card from deck (${gameState.deck.length} remaining)`}
               style={themeCardBack}
-              className={`w-28 h-40 sm:w-36 sm:h-52 lg:w-40 lg:h-56 rounded-2xl border-4 border-white/40 shadow-2xl flex items-center justify-center transition-all transform ${mustPickup ? 'ring-8 ring-red-400 animate-pulse scale-105' : 'hover:-translate-y-2 hover:shadow-indigo-500/50'} ${!isPlayerTurn ? 'opacity-80' : 'cursor-pointer'}`}
+              className={`w-28 h-40 sm:w-36 sm:h-52 lg:w-40 lg:h-56 rounded-[14px] flex items-center justify-center transition-all transform ${mustPickup ? 'ring-4 ring-red-400 animate-pulse scale-105' : 'hover:-translate-y-2'} ${!isPlayerTurn ? 'opacity-80' : 'cursor-pointer'}`}
             >
-              <div className="bg-slate-950/75 px-3.5 py-2 rounded-full backdrop-blur-sm border border-white/30">
-                <span className="font-display font-black text-xl sm:text-2xl text-white drop-shadow-md">{mustPickup ? `+${gameState.pendingPickup}` : 'DRAW'}</span>
+              <div className="plaque px-3.5 py-1.5 rounded-md">
+                <span className="sign-text text-lg sm:text-xl text-amber-100 tracking-widest">{mustPickup ? `+${gameState.pendingPickup}` : 'DRAW'}</span>
               </div>
             </button>
             {/* Deck thickness illusion */}
-            <div className="absolute top-1 left-1 w-full h-full rounded-2xl bg-black/35 -z-10"></div>
-            <div className="absolute top-2 left-2 w-full h-full rounded-2xl bg-black/45 -z-20"></div>
+            <div className="absolute top-1 left-1 w-full h-full rounded-[14px] bg-black/45 -z-10"></div>
+            <div className="absolute top-2 left-2 w-full h-full rounded-[14px] bg-black/55 -z-20"></div>
 
-            <p className="mt-4 text-sm font-bold text-indigo-100 bg-black/35 px-3 py-1 rounded-full tabular-nums">{gameState.deck.length} Cards</p>
+            <p className="plaque mt-4 text-xs font-bold uppercase tracking-widest text-amber-100/90 px-3 py-1 rounded-md tabular-nums">{gameState.deck.length} Cards</p>
           </div>
 
           {/* Discard Pile (Stacked Physical Depth) */}
@@ -1652,7 +1648,7 @@ const App: React.FC = () => {
               ))}
               <PlayingCard card={topCard} theme={currentTheme} size="discard" style={{ transform: 'rotate(3deg)' }} />
             </div>
-            <p className="mt-4 text-sm font-bold text-indigo-100 bg-black/35 px-3 py-1 rounded-full">
+            <p className="plaque mt-4 text-xs font-bold uppercase tracking-widest text-amber-100/90 px-3 py-1 rounded-md">
               {gameState.chosenSuit ? `Suit: ${gameState.chosenSuit}` : 'Top Card'}
             </p>
           </div>
@@ -1674,7 +1670,7 @@ const App: React.FC = () => {
 
         return (
           <div key={p.id} ref={el => { botRefs.current[idx] = el }} className={containerClass}>
-            <div className={`flex items-center gap-2 px-4 py-2 rounded-full border-b-4 mb-2 text-sm font-bold shadow-lg transition-all ${isCurrentTurn ? 'bg-yellow-400 text-black border-yellow-600 scale-110' : 'bg-gray-900/90 border-black text-gray-200'}`}>
+            <div className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg mb-2 text-sm font-bold transition-all ${isCurrentTurn ? 'plaque-active scale-110' : 'plaque text-stone-200'}`}>
               <span className="text-2xl">{p.avatar}</span>
               <span>{p.name}</span>
               {p.hand.length === 1 && (
@@ -1688,11 +1684,11 @@ const App: React.FC = () => {
             <div className="flex -space-x-8">
               {p.hand.map((card, cIdx) => (
                 cIdx < 6 && (
-                  <div key={card.id} className="w-10 h-14 md:w-12 md:h-16 rounded-lg border-2 border-white/80 shadow-md relative overflow-hidden transform hover:-translate-y-2 transition-transform" style={{ zIndex: cIdx, ...themeCardBack }}></div>
+                  <div key={card.id} className="w-10 h-14 md:w-12 md:h-16 rounded-md relative overflow-hidden transform hover:-translate-y-2 transition-transform" style={{ zIndex: cIdx, ...themeCardBack }}></div>
                 )
               ))}
               {p.hand.length > 6 && (
-                <div className="w-10 h-14 flex items-center justify-center font-bold text-white bg-indigo-900 rounded-lg border-2 border-white z-10 shadow-lg">
+                <div className="plaque w-10 h-14 flex items-center justify-center font-bold text-amber-100 rounded-md z-10">
                   +{p.hand.length - 6}
                 </div>
               )}
@@ -1725,12 +1721,12 @@ const App: React.FC = () => {
 
         {/* Control Bar */}
         <div className="flex gap-3 items-center mb-3 z-50">
-          <div className={`px-6 py-2.5 rounded-full text-base md:text-lg font-display font-black shadow-xl transition-all border-b-4 ${isPlayerTurn ? mustPickup ? 'bg-red-500 text-white border-red-700 scale-105 animate-bounce' : 'bg-yellow-400 text-black border-yellow-600' : 'bg-gray-800 text-gray-400 border-gray-950'}`}>
+          <div className={`sign-text px-5 py-2 rounded-lg text-sm md:text-base transition-all ${isPlayerTurn ? mustPickup ? 'plaque text-red-100 scale-105 animate-bounce' : 'plaque-active' : 'plaque text-stone-400'}`} style={isPlayerTurn && mustPickup ? { borderColor: '#f87171', boxShadow: '0 0 24px 2px rgba(248,113,113,0.5), 0 2px 0 rgba(0,0,0,0.55)' } : undefined}>
             {isPlayerTurn
               ? (mustPickup ? 'DEFEND OR DRAW!' : isLocalMP ? `${humanPlayer.name.toUpperCase()}'S TURN!` : 'YOUR TURN!')
               : 'WAITING...'}
           </div>
-          {isPlayerTurn && <button onClick={handleSortClick} className="bg-blue-500 hover:bg-blue-400 text-white font-bold px-4 py-2.5 rounded-full border-b-4 border-blue-700 active:border-b-0 active:translate-y-1 transition-all text-sm md:text-base">Sort Cards</button>}
+          {isPlayerTurn && <button onClick={handleSortClick} className="plaque hover:brightness-125 text-amber-100 font-bold px-4 py-2.5 rounded-lg active:translate-y-0.5 transition-all text-sm md:text-base">Sort Cards</button>}
           {gameState.canUndo && isPlayerTurn && (
             <button
               onClick={() => {
@@ -1740,7 +1736,7 @@ const App: React.FC = () => {
                   setGameState(previousState);
                 }
               }}
-              className="bg-orange-500 hover:bg-orange-400 text-white font-bold px-4 py-2.5 rounded-full border-b-4 border-orange-700 active:border-b-0 active:translate-y-1 transition-all text-sm md:text-base"
+              className="plaque hover:brightness-125 text-amber-200 font-bold px-4 py-2.5 rounded-lg active:translate-y-0.5 transition-all text-sm md:text-base"
             >
               ↩️ Undo
             </button>
@@ -1750,8 +1746,8 @@ const App: React.FC = () => {
         {/* Cards Container (Curved Fan Arc + Iconic Power Cards) */}
         <div className={`flex ${isNarrow ? 'flex-nowrap px-4' : `flex-wrap ${humanPlayer.hand.length > 9 ? '-space-x-7 md:-space-x-9' : '-space-x-4 md:-space-x-6'} px-4`} justify-center w-full max-w-5xl pb-4 min-h-[145px] items-end`}>
           {humanPlayer.hand.map((card, i) => {
-            const canStack = mustPickup && isValidMove(card, topCard, gameState.pendingPickup, gameState.chosenSuit, activeRules);
-            const normalPlay = !mustPickup && isPlayerTurn && isValidMove(card, topCard, 0, gameState.chosenSuit, activeRules);
+            const canStack = mustPickup && isValidMove(card, topCard, gameState.pendingPickup, gameState.chosenSuit, activeRules, gameState.coverRequired);
+            const normalPlay = !mustPickup && isPlayerTurn && isValidMove(card, topCard, 0, gameState.chosenSuit, activeRules, gameState.coverRequired);
             const playable = canStack || normalPlay;
             const isHidden = card.id === hiddenCardId;
             const center = (humanPlayer.hand.length - 1) / 2;

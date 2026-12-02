@@ -38,6 +38,9 @@ const getCardSuggestions = (gameState: GameState): CardSuggestion[] => {
             } else if (card.rank === 'J' && (card.suit === '♠' || card.suit === '♣')) {
                 priority = 95;
                 reason = '🔥 Counter with Black Jack!';
+            } else if (card.rank === 'J') {
+                priority = 98;
+                reason = '🛡️ Red Jack - cancel the attack!';
             }
         } else {
             // Strategic priorities
@@ -51,45 +54,28 @@ const getCardSuggestions = (gameState: GameState): CardSuggestion[] => {
                 reason = '🔥 Devastating Black Jack attack!';
             }
 
-            // Wild cards are flexible but valuable
+            // A Queen has to be covered, so it is only a good play with a cover in hand
             else if (card.rank === 'Q') {
-                // Only suggest Queen if we have few matching cards
-                const matchingCards = player.hand.filter(c => c.suit === activeSuit && c.rank !== 'Q').length;
-                if (matchingCards <= 1) {
-                    priority = 60;
-                    reason = '👑 Wild - change suit!';
+                const covers = player.hand.filter(c => c.id !== card.id && (c.suit === card.suit || c.rank === 'Q')).length;
+                if (covers >= 1) {
+                    priority = 55;
+                    reason = `👑 Queen - you can cover it with a ${card.suit}`;
                 } else {
-                    priority = 20;
-                    reason = '👑 Save Queen for later';
+                    priority = 10;
+                    reason = '👑 Queen - you would have nothing to cover it with';
                 }
             }
 
-            // Swap only if we have more cards
+            // King reverses the direction of play
             else if (card.rank === 'K') {
-                const otherPlayers = gameState.players.filter(p => p.id !== player.id);
-                const minOpponentCards = Math.min(...otherPlayers.map(p => p.hand.length));
-                if (player.hand.length > minOpponentCards + 2) {
-                    priority = 80;
-                    reason = '🤴 Swap - get fewer cards!';
-                } else {
-                    priority = 15;
-                    reason = '🤴 Keep King for emergency';
-                }
-            }
-
-            // Skip and reverse are useful
-            else if (card.rank === '8') {
-                priority = 50;
-                reason = '🚫 Skip next player';
-            } else if (card.rank === 'A') {
                 priority = 45;
                 reason = '↩️ Reverse direction';
             }
 
-            // Peek for info
-            else if (card.rank === '7') {
-                priority = 40;
-                reason = '👁️ Peek at opponent card';
+            // 8 makes the next player miss a go
+            else if (card.rank === '8') {
+                priority = 50;
+                reason = '🚫 Next player misses a go';
             }
 
             // Regular playable card
@@ -122,20 +108,20 @@ const HandHints: React.FC<HandHintsProps> = ({ gameState, enabled }) => {
     if (!bestSuggestion) {
         if (gameState.pendingPickup > 0) {
             return (
-                <div className={`${positionClasses} bg-red-500/95 text-white px-4 py-2 rounded-2xl font-bold text-xs md:text-sm backdrop-blur-sm border-2 border-red-300 animate-pulse`}>
+                <div className={`${positionClasses} plaque text-red-100 px-4 py-2 rounded-lg font-bold text-xs md:text-sm animate-pulse`}>
                     💡 No defense! Draw {gameState.pendingPickup} cards
                 </div>
             );
         }
         return (
-            <div className={`${positionClasses} bg-blue-500/95 text-white px-4 py-2 rounded-2xl font-bold text-xs md:text-sm backdrop-blur-sm border-2 border-blue-300`}>
+            <div className={`${positionClasses} plaque text-amber-100 px-4 py-2 rounded-lg font-bold text-xs md:text-sm`}>
                 💡 No playable cards - draw one!
             </div>
         );
     }
 
     return (
-        <div className={`${positionClasses} bg-gradient-to-r from-green-500/95 to-emerald-600/95 text-white px-4 py-2 rounded-2xl font-bold text-xs md:text-sm backdrop-blur-sm border-2 border-green-300`}>
+        <div className={`${positionClasses} plaque text-amber-100 px-4 py-2 rounded-lg font-bold text-xs md:text-sm`}>
             💡 Tip: Play {bestSuggestion.card.rank}{bestSuggestion.card.suit} - {bestSuggestion.reason}
         </div>
     );

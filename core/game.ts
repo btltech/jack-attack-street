@@ -167,6 +167,7 @@ export const createNewGame = (
     peekingCard: null,
     peekingPlayerId: null,
     pendingSwap: false,
+    coverRequired: false,
 
     // Tournament
     tournamentConfig: null,
@@ -182,36 +183,46 @@ export const createNewGame = (
 };
 
 export interface GameRuleFlags {
-  enableAttack2?: boolean;
-  enableBlackJack?: boolean;
-  enableSkip?: boolean;
-  enableReverse?: boolean;
-  enableWild?: boolean;
-  enableSwap?: boolean;
-  enablePeek?: boolean;
-  enableStacking?: boolean;
+  enableAttack2?: boolean;     // 2s make the next player pick up 2
+  enableBlackJack?: boolean;   // Black Jacks make the next player pick up 5
+  enableSkip?: boolean;        // 8s: the next player misses a go
+  enableReverse?: boolean;     // Kings reverse the direction of play
+  enableQueenCover?: boolean;  // Queens must be covered by the player who played them
+  enableStacking?: boolean;    // Attack cards can be answered
+  /** How a Queen is covered: a card of the Queen's suit (default) or any card. */
+  queenCover?: 'suit' | 'any';
+  /** What answers a 2: another 2 (default), or another 2 or a Black / Red Jack. */
+  twoDefence?: 'two' | 'jack';
 }
+
+// True when `top` is a 2 and a Jack may answer it (the "2 or a Jack" version).
+const jackAnswersTwo = (top: Card, rules?: GameRuleFlags): boolean =>
+  rules?.twoDefence === 'jack' && isTwo(top);
 
 export const isValidMove = (
   card: Card,
   topDiscard: Card,
   pendingPickup: number,
   chosenSuit: Suit | null = null,
-  rules?: GameRuleFlags
+  rules?: GameRuleFlags,
+  coverRequired: boolean = false
 ): boolean => {
   if (pendingPickup > 0) {
     if (rules?.enableStacking === false) {
       return false;
     }
-    // If facing a penalty, must play matching attack card (2 on 2, Black Jack on Black Jack)
-    // Classic street rule: a Red Jack (J♥/J♦) cancels a Black Jack (+5) attack back to 0!
+    // Facing a Black Jack: only another Black Jack (stack) or a Red Jack (cancel).
     if (isBlackJack(topDiscard)) {
       return isBlackJack(card) || isRedJack(card);
     }
+    // Facing a 2: another 2, or (in the "2 or a Jack" version) any Jack.
+    if (jackAnswersTwo(topDiscard, rules) && (isBlackJack(card) || isRedJack(card))) {
+      return true;
+    }
     return card.rank === topDiscard.rank;
   }
-  // Queen is WILD: can be played on any card when not facing an attack penalty
-  if (card.rank === Rank.Queen && rules?.enableWild !== false) {
+  // A Queen the player must cover: in the "any card" version anything goes.
+  if (coverRequired && rules?.queenCover === 'any') {
     return true;
   }
   const activeSuit = chosenSuit ?? topDiscard.suit;
@@ -238,13 +249,17 @@ export const playCard = (currentState: GameState, cardId: string, rules?: GameRu
 
   const card = player.hand[cardIndex];
   const prevTop = state.discardPile[state.discardPile.length - 1];
-  const wasFacingBlackJack = state.pendingPickup > 0 && prevTop && isBlackJack(prevTop);
+  // A Red Jack cancels a Black Jack attack (and a 2 in the "2 or a Jack" version).
+  const wasFacingBlackJack = state.pendingPickup > 0 && prevTop
+    && (isBlackJack(prevTop) || jackAnswersTwo(prevTop, rules));
 
   player.hand.splice(cardIndex, 1);
   state.discardPile.push(card);
 
-  // Clear previous wild suit / peek overlay once a new card is played
+  // Clear previous wild suit / peek overlay once a new card is played.
+  // Playing any card also covers a Queen that was waiting for it.
   state.chosenSuit = null;
+  state.coverRequired = false;
   state.peekingCard = null;
   state.peekingPlayerId = null;
 
@@ -276,51 +291,22 @@ export const playCard = (currentState: GameState, cardId: string, rules?: GameRu
     } else {
       stepsToAdvance = 2;
     }
-  } else if (card.rank === Rank.Ace && rules?.enableReverse !== false) {
+  } else if (card.rank === Rank.King && rules?.enableReverse !== false) {
+    // KING = REVERSE the direction of play
     actionText = "↩️ Reverse!";
     if (state.players.length === 2) {
+      // With two players, reversing hands the turn straight back.
       stepsToAdvance = 0;
     } else {
       state.direction *= -1;
     }
-  } else if (card.rank === Rank.Queen && rules?.enableWild !== false) {
-    // QUEEN = WILD CARD - Choose next suit
-    state.pendingSuitChoice = true;
-    actionText = "👑 WILD! Choose a suit!";
-    // Don't advance turn yet - wait for suit choice
+  } else if (card.rank === Rank.Queen && rules?.enableQueenCover !== false) {
+    // QUEEN = must be covered: the same player plays again, or picks up one card.
+    state.coverRequired = true;
+    actionText = rules?.queenCover === 'any'
+      ? "👑 Queen! Cover it with any card, or pick up one."
+      : `👑 Queen! Cover it with a ${card.suit} (or a Queen), or pick up one.`;
     stepsToAdvance = 0;
-  } else if (card.rank === Rank.King && rules?.enableSwap !== false) {
-    // KING = SWAP HANDS
-    if (state.players.length > 2) {
-      // In 3+ player games, player chooses who to swap with
-      state.pendingSwap = true;
-      actionText = "🤴 SWAP! Choose a player!";
-      stepsToAdvance = 0;
-    } else {
-      // In 2-player games, auto-swap
-      const otherPlayer = state.players.find(p => p.id !== player.id);
-      if (otherPlayer) {
-        const tempHand = [...player.hand];
-        player.hand = [...otherPlayer.hand];
-        otherPlayer.hand = tempHand;
-        actionText = "🤴 SWAP! Hands exchanged!";
-      }
-    }
-  } else if (card.rank === Rank.Seven && rules?.enablePeek !== false) {
-    // SEVEN = PEEK - See one of opponent's cards
-    const opponents = state.players.filter(p => p.id !== player.id && p.hand.length > 0);
-    if (opponents.length > 0) {
-      const randomOpponent = opponents[Math.floor(Math.random() * opponents.length)];
-      const randomCardIndex = Math.floor(Math.random() * randomOpponent.hand.length);
-      if (!player.isBot) {
-        state.peekingCard = randomOpponent.hand[randomCardIndex];
-        state.peekingPlayerId = randomOpponent.id;
-        actionText = `👁️ PEEK! Saw ${randomOpponent.name}'s card!`;
-      } else {
-        const targetLabel = randomOpponent.name === 'You' ? 'your' : `${randomOpponent.name}'s`;
-        actionText = `👁️ ${player.name} peeked at ${targetLabel} hand!`;
-      }
-    }
   }
 
   state.lastAction = actionText;
@@ -341,6 +327,7 @@ export const drawCard = (currentState: GameState): GameState => {
   // If there's a penalty (pendingPickup > 0), they draw that many.
   // Otherwise, they draw 1 normal card.
   const countToDraw = state.pendingPickup > 0 ? state.pendingPickup : 1;
+  const wasCoveringQueen = state.coverRequired;
   let actuallyDrawn = 0;
 
   for (let i = 0; i < countToDraw; i++) {
@@ -376,12 +363,15 @@ export const drawCard = (currentState: GameState): GameState => {
   // 3. Update Status
   if (state.pendingPickup > 0) {
     state.lastAction = `${player.name} had to pick up ${actuallyDrawn}! 😅`;
+  } else if (wasCoveringQueen) {
+    state.lastAction = `${player.name} couldn't cover the Queen and picked up a card`;
   } else {
     state.lastAction = `${player.name} drew a card`;
   }
 
   // 4. Clear penalty and advance turn
   state.pendingPickup = 0;
+  state.coverRequired = false;
   advanceTurn(state, 1);
 
   return state;
@@ -396,7 +386,7 @@ export const getBotDecision = (state: GameState, rules?: GameRuleFlags): { actio
   const difficulty = state.difficulty;
 
   // 1. Get all legal moves
-  const validMoves = bot.hand.filter(card => isValidMove(card, topCard, pending, state.chosenSuit, rules));
+  const validMoves = bot.hand.filter(card => isValidMove(card, topCard, pending, state.chosenSuit, rules, state.coverRequired));
 
   // If we can't play, we must draw
   if (validMoves.length === 0) {
@@ -413,23 +403,6 @@ export const getBotDecision = (state: GameState, rules?: GameRuleFlags): { actio
     const randomIndex = Math.floor(Math.random() * validMoves.length);
     return { action: 'play', cardId: validMoves[randomIndex].id };
   }
-
-  // Medium and Hard bots never play a King that would hand them a bigger hand than they
-  // started with (the swap gives away their hand and takes the best opponent's). If every
-  // legal card is such a King, they draw instead (a King is never legal under a pickup penalty).
-  const kingWouldBackfire = (card: Card): boolean => {
-    if (card.rank !== Rank.King || rules?.enableSwap === false) return false;
-    if (bot.hand.length <= 1) return false; // last card wins before the swap applies
-    const smallestOpponent = Math.min(
-      ...state.players.filter(p => p.id !== bot.id).map(p => p.hand.length)
-    );
-    return smallestOpponent > bot.hand.length - 1;
-  };
-  const sensibleMoves = validMoves.filter(card => !kingWouldBackfire(card));
-  if (sensibleMoves.length === 0) {
-    return { action: 'draw' };
-  }
-  validMoves.splice(0, validMoves.length, ...sensibleMoves);
 
   // --- HARD MODE: Strategic play ---
   if (difficulty === Difficulty.Hard) {

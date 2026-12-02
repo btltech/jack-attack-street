@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p .",
     "stats": "node scripts/analytics-report.mjs",
-    "test:dice": "node scripts/dice-selftest.mjs"
+    "test:dice": "node scripts/dice-selftest.mjs",
+    "test:rules": "node scripts/rules-selftest.mjs"
   },
   "dependencies": {
     "react": "^19.2.1",

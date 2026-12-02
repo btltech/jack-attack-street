@@ -96,8 +96,10 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
       playAttackSound();
     } else if (game.lastAction.includes('RED JACK')) {
       setImpact({ id: Date.now(), title: '🛡️ RED JACK CANCEL!', subtitle: 'Black Jack attack neutralized!', tone: 'shield' });
-    } else if (game.lastAction.includes('SWAP') || game.lastAction.includes('swapped')) {
-      setImpact({ id: Date.now(), title: '🤴 HANDS SWAPPED!', tone: 'swap' });
+    } else if (game.lastAction.includes('Reverse')) {
+      setImpact({ id: Date.now(), title: '↩️ REVERSE!', tone: 'swap' });
+    } else if (game.lastAction.includes('Queen!')) {
+      setImpact({ id: Date.now(), title: '👑 COVER THE QUEEN!', subtitle: 'Cover it, or pick up one', tone: 'swap' });
     }
   }, [game?.lastAction, game?.pendingPickup]);
 
@@ -140,7 +142,7 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
 
   const handleCardClick = (card: Card) => {
     if (!isMyTurn || game.pendingSuitChoice || game.pendingSwap) return;
-    const valid = isValidMove(card, topCard, game.pendingPickup, game.chosenSuit);
+    const valid = isValidMove(card, topCard, game.pendingPickup, game.chosenSuit, undefined, game.coverRequired);
     if (!valid) {
       if (mustPickup) {
         const isBlackJackTop = topCard.rank === Rank.Jack && (topCard.suit === Suit.Spades || topCard.suit === Suit.Clubs);
@@ -148,9 +150,11 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
       } else {
         const activeSuit = game.chosenSuit ?? topCard.suit;
         setLocalError(
-          game.chosenSuit
-            ? `🚫 Match the Wild suit (${activeSuit}) or play a Queen!`
-            : `🚫 Match ${activeSuit} or ${topCard.rank} (or play a Queen)!`
+          game.coverRequired
+            ? `👑 Cover your Queen with a ${activeSuit} card (or a Queen) — or tap the deck to pick up one.`
+            : game.chosenSuit
+              ? `🚫 Match the Wild suit (${activeSuit})!`
+              : `🚫 Match ${activeSuit} or ${topCard.rank}!`
         );
       }
       window.setTimeout(() => setLocalError(null), 2200);
@@ -295,11 +299,9 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
         .playable-card-glow { animation: card-glow 1.5s ease-in-out infinite; }
       `}</style>
 
-      {/* Center Table Spotlight */}
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{ background: 'radial-gradient(circle at 50% 45%, rgba(255,255,255,0.12) 0%, transparent 55%)' }}
-      />
+      {/* Lamp-lit room and the table itself */}
+      <div className="table-surface" />
+      <div className="table-rim" />
 
       {/* Impact Banner */}
       <ImpactBanner event={impact} onDone={() => setImpact(null)} />
@@ -371,19 +373,19 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
               disabled={!isMyTurn}
               aria-label={mustPickup ? `Pick up ${game.pendingPickup} penalty cards` : `Draw a card (${game.deckCount} left)`}
               style={cardBackStyle}
-              className={`w-28 h-40 sm:w-36 sm:h-52 lg:w-40 lg:h-56 rounded-2xl border-4 border-white/40 shadow-2xl flex items-center justify-center transition-all transform ${
-                mustPickup ? 'ring-8 ring-red-400 animate-pulse scale-105' : 'hover:-translate-y-2'
+              className={`w-28 h-40 sm:w-36 sm:h-52 lg:w-40 lg:h-56 rounded-[14px] flex items-center justify-center transition-all transform ${
+                mustPickup ? 'ring-4 ring-red-400 animate-pulse scale-105' : 'hover:-translate-y-2'
               } ${!isMyTurn ? 'opacity-80 cursor-default' : 'cursor-pointer'}`}
             >
-              <div className="bg-slate-950/75 px-3.5 py-2 rounded-full backdrop-blur-sm border border-white/30">
-                <span className="font-display font-black text-xl sm:text-2xl text-white drop-shadow-md">
+              <div className="plaque px-3.5 py-1.5 rounded-md">
+                <span className="sign-text text-lg sm:text-xl text-amber-100 tracking-widest">
                   {mustPickup ? `+${game.pendingPickup}` : 'DRAW'}
                 </span>
               </div>
             </button>
-            <div className="absolute top-1 left-1 w-full h-full rounded-2xl bg-black/35 -z-10" />
-            <div className="absolute top-2 left-2 w-full h-full rounded-2xl bg-black/45 -z-20" />
-            <p className="mt-4 text-xs sm:text-sm font-bold text-indigo-100 bg-black/35 px-3 py-1 rounded-full tabular-nums">
+            <div className="absolute top-1 left-1 w-full h-full rounded-[14px] bg-black/45 -z-10" />
+            <div className="absolute top-2 left-2 w-full h-full rounded-[14px] bg-black/55 -z-20" />
+            <p className="plaque mt-4 text-xs font-bold uppercase tracking-widest text-amber-100/90 px-3 py-1 rounded-md tabular-nums">
               {game.deckCount} Cards
             </p>
           </div>
@@ -391,7 +393,7 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
           {/* Discard Pile */}
           <div className="flex flex-col items-center relative z-10">
             <PlayingCard card={topCard} theme={theme} size="discard" style={{ transform: 'rotate(3deg)' }} />
-            <p className="mt-4 text-xs sm:text-sm font-bold text-indigo-100 bg-black/35 px-3 py-1 rounded-full">
+            <p className="plaque mt-4 text-xs font-bold uppercase tracking-widest text-amber-100/90 px-3 py-1 rounded-md">
               {game.chosenSuit ? `Suit: ${game.chosenSuit}` : 'Top Card'}
             </p>
           </div>
@@ -419,8 +421,8 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
               </div>
             )}
 
-            <div className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full border-b-4 mb-2 text-xs sm:text-sm font-bold shadow-lg transition-all ${
-              isTurn ? 'bg-yellow-400 text-black border-yellow-600 scale-105' : 'bg-gray-900/90 border-black text-gray-200'
+            <div className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg mb-2 text-xs sm:text-sm font-bold transition-all ${
+              isTurn ? 'plaque-active scale-105' : 'plaque text-stone-200'
             }`}>
               <span className="text-xl">{seat.avatar || (seat.isBot ? '🤖' : '😎')}</span>
               <span>{seat.name}</span>
@@ -444,7 +446,7 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
               {Array.from({ length: Math.min(seat.handCount, 6) }, (_, cIdx) => (
                 <div
                   key={cIdx}
-                  className="w-10 h-14 md:w-12 md:h-16 rounded-lg border-2 border-white/80 shadow-md"
+                  className="w-10 h-14 md:w-12 md:h-16 rounded-md"
                   style={{ zIndex: cIdx, ...cardBackStyle }}
                 />
               ))}
@@ -467,12 +469,12 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
         )}
 
         <div className="flex gap-2 items-center mb-2.5 z-50 flex-wrap justify-center px-2">
-          <div className={`px-5 py-2 rounded-full text-sm md:text-base font-display font-black shadow-xl transition-all border-b-4 flex items-center gap-2 ${
+          <div className={`sign-text px-5 py-2 rounded-lg text-xs md:text-sm transition-all flex items-center gap-2 ${
             isMyTurn
               ? mustPickup
-                ? 'bg-red-500 text-white border-red-700 scale-105 animate-bounce'
-                : 'bg-yellow-400 text-black border-yellow-600'
-              : 'bg-gray-900/90 text-gray-300 border-black'
+                ? 'plaque text-red-100 scale-105 animate-bounce'
+                : 'plaque-active'
+              : 'plaque text-stone-400'
           }`}>
             <span>
               {isMyTurn
@@ -488,7 +490,7 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
 
           <button
             onClick={() => { playClickSound(); setSortedView(s => !s); }}
-            className="bg-blue-500 hover:bg-blue-400 text-white font-bold px-3.5 py-2 rounded-full border-b-4 border-blue-700 text-xs sm:text-sm"
+            className="plaque hover:brightness-125 text-amber-100 font-bold px-3.5 py-2 rounded-lg text-xs sm:text-sm"
           >
             {sortedView ? '✓ Sorted' : 'Sort'}
           </button>
@@ -510,8 +512,8 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
 
         <div className={`flex flex-wrap justify-center ${hand.length > 9 ? '-space-x-7 md:-space-x-9' : '-space-x-4 md:-space-x-6'} px-4 w-full max-w-5xl pb-4 min-h-[145px] items-end`}>
           {hand.map((card, i) => {
-            const canStack = mustPickup && isValidMove(card, topCard, game.pendingPickup, game.chosenSuit);
-            const normalPlay = !mustPickup && isMyTurn && isValidMove(card, topCard, 0, game.chosenSuit);
+            const canStack = mustPickup && isValidMove(card, topCard, game.pendingPickup, game.chosenSuit, undefined, game.coverRequired);
+            const normalPlay = !mustPickup && isMyTurn && isValidMove(card, topCard, 0, game.chosenSuit, undefined, game.coverRequired);
             const playable = canStack || normalPlay;
             const center = (hand.length - 1) / 2;
             const offset = i - center;
