@@ -70,7 +70,7 @@ const DailyLeaderboardModal: React.FC<DailyLeaderboardModalProps> = ({
 
         <div className="text-center mb-4">
           <span className="inline-block bg-yellow-400/20 text-yellow-300 text-xs font-black uppercase tracking-wider px-3 py-1 rounded-full border border-yellow-400/40 mb-1.5">
-            Daily Seed • {today}
+            Daily Deck • {today}
           </span>
           <h3 className="text-2xl sm:text-3xl font-black text-yellow-400">🏆 Daily Leaderboard</h3>
           <p className="text-xs text-purple-200 mt-1">
@@ -94,7 +94,7 @@ const DailyLeaderboardModal: React.FC<DailyLeaderboardModalProps> = ({
             onClick={handleStart}
             className="w-full bg-gradient-to-r from-yellow-400 to-orange-500 hover:from-yellow-300 hover:to-orange-400 text-black font-black py-2.5 px-4 rounded-xl border-b-4 border-orange-700 text-base transition-all active:border-b-0 active:translate-y-0.5"
           >
-            ⚡ Play Today&apos;s Seed ▶
+            ⚡ Play Today&apos;s Deck ▶
           </button>
         </div>
 
@@ -110,7 +110,7 @@ const DailyLeaderboardModal: React.FC<DailyLeaderboardModalProps> = ({
             <div className="text-center py-8 text-purple-200 text-sm">
               <div className="text-3xl mb-2">👑</div>
               <p className="font-bold">No winners yet today!</p>
-              <p className="text-xs text-purple-300 mt-1">Be the first to claim #1 on today&apos;s seed.</p>
+              <p className="text-xs text-purple-300 mt-1">Be the first to claim #1 on today&apos;s deck.</p>
             </div>
           ) : (
             <div className="space-y-1.5">
@@ -143,7 +143,7 @@ const DailyLeaderboardModal: React.FC<DailyLeaderboardModalProps> = ({
 
         {board && board.total > 0 && (
           <p className="text-center text-xs text-purple-300 mt-2.5">
-            {board.total} {board.total === 1 ? 'player' : 'players'} beat today&apos;s seed so far
+            {board.total} {board.total === 1 ? 'player' : 'players'} beat today&apos;s deck so far
           </p>
         )}
       </div>

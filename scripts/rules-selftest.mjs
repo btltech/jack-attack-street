@@ -40,6 +40,22 @@ test('3 players are dealt 7 cards each', () => {
   assert.deepEqual(g.players.map(p => p.hand.length), [7, 7, 7]);
   assert.equal(g.players.length + 0, 3);
 });
+// ---- Undo never rewinds an opponent ----
+test('undo is gone once the turn passes', () => {
+  const g = table([[c(Rank.Five, S), c(Rank.Six, S)], filler()], c(Rank.Nine, S));
+  const next = G.playCard(G.saveStateForUndo(g), g.players[0].hand[0].id);
+  assert.equal(next.currentPlayerIndex, 1);
+  assert.equal(next.canUndo, false);
+  assert.equal(G.undoLastMove(next), null);
+});
+test('undo stays while it is still your go (Queen), and goes when you pick up', () => {
+  const g = table([[c(Rank.Queen, S), c(Rank.Six, D)], filler()], c(Rank.Nine, S));
+  const next = G.playCard(G.saveStateForUndo(g), g.players[0].hand[0].id);
+  assert.equal(next.currentPlayerIndex, 0);
+  assert.equal(next.canUndo, true);
+  assert.equal(G.undoLastMove(next).players[0].hand.length, 2);
+  assert.equal(G.drawCard(next).canUndo, false);
+});
 test('first player to get rid of every card wins', () => {
   const g = table([[c(Rank.Five, S)], filler(), filler()], c(Rank.Nine, S));
   const next = G.playCard(g, g.players[0].hand[0].id);

@@ -195,7 +195,7 @@ const PlayingCard: React.FC<PlayingCardProps> = ({
         playable
           ? 'pc-playable cursor-pointer hover:scale-110 hover:-translate-y-4 z-40 playable-card-glow'
           : 'cursor-default'
-      } ${dimmed ? 'grayscale opacity-50' : ''} ${canStack ? 'pc-stack animate-pulse' : ''} ${sorting ? 'sorting-card' : ''}`}
+      } ${dimmed ? 'grayscale brightness-[0.6]' : ''} ${canStack ? 'pc-stack animate-pulse' : ''} ${sorting ? 'sorting-card' : ''}`}
     >
       <div className="self-start z-10">{corner()}</div>
       {centre()}
