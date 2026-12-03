@@ -550,6 +550,36 @@ export const wildDiscard = (currentState: GameState, cardId: string): GameState 
   return state;
 };
 
+/**
+ * Confusion: the opponent closest to winning trades their whole hand for the same number of new
+ * cards. The new ones are dealt before the old ones go back, so none can come straight back.
+ */
+export const confuseOpponent = (currentState: GameState, rng: () => number = Math.random): GameState | null => {
+  if (currentState.winnerId) return null;
+  const mover = currentState.players[currentState.currentPlayerIndex];
+  const state = cloneState(currentState);
+  const opponents = state.players.filter(p => p.id !== mover.id && p.hand.length > 0);
+  if (opponents.length === 0) return null;
+  const target = opponents.reduce((fewest, p) => (p.hand.length < fewest.hand.length ? p : fewest));
+  const count = target.hand.length;
+
+  if (state.deck.length < count) {
+    // Reshuffle everything under the top card back into the deck
+    if (state.deck.length + state.discardPile.length - 1 < count) return null;
+    const topCard = state.discardPile.pop()!;
+    state.deck = shuffleDeck([...state.deck, ...state.discardPile], rng);
+    state.discardPile = [topCard];
+  }
+
+  const oldHand = target.hand;
+  target.hand = state.deck.splice(state.deck.length - count, count);
+  if (!target.isBot) target.hand = sortHand(target.hand);
+  state.deck = shuffleDeck([...state.deck, ...oldHand], rng);
+  state.lastAction = `🌀 Confusion! ${target.name} got ${count} new card${count === 1 ? '' : 's'}.`;
+  dropUndo(state);
+  return state;
+};
+
 // --- POWER-UP CARD ACTIONS ---
 
 // Queen: Choose the new suit

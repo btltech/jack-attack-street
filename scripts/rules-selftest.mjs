@@ -237,7 +237,8 @@ for (const rules of versions) {
       let g = G.createNewGame(players, [Difficulty.Easy, Difficulty.Medium, Difficulty.Hard][k % 3], GameMode.LocalMultiplayer);
       g.showPassScreen = false;
       let turns = 0;
-      while (!g.winnerId && turns++ < 4000) {
+      // Easy bots play at random, and about 1 game in 5,000 runs past 4,000 turns before ending
+      while (!g.winnerId && turns++ < 20000) {
         const before = g.players.reduce((t, p) => t + p.hand.length, 0) + g.deck.length + g.discardPile.length;
         assert.equal(before, 52, 'cards are conserved');
         const d = G.getBotDecision(g, rules);
@@ -347,6 +348,36 @@ test('a power-up clears any earlier Undo', () => {
   const g = G.saveStateForUndo(table([filler(), filler()], c(Rank.Nine, S)));
   assert.equal(G.undoLastMove(G.startDoubleTime(g)), null);
   assert.equal(G.undoLastMove(G.startWildCard(g)), null);
+});
+
+// ---- Confusion ----
+const allIds = (g) => [...g.deck, ...g.discardPile, ...g.players.flatMap(p => p.hand)].map(x => x.id).sort();
+test('Confusion gives the opponent closest to winning a new hand of the same size', () => {
+  const g = G.createNewGame(4, Difficulty.Medium, GameMode.VsBot);
+  g.deck.push(...g.players[2].hand.splice(0, 4)); // the third seat is down to 3 cards
+  const old = g.players[2].hand.map(x => x.id);
+  for (let i = 0; i < 50; i++) {
+    const next = G.confuseOpponent(g);
+    assert.equal(next.players[2].hand.length, 3);
+    assert.ok(next.players[2].hand.every(x => !old.includes(x.id)), 'none of the old cards come straight back');
+    assert.ok(old.every(id => next.deck.some(x => x.id === id)), 'old cards went back in the deck');
+    for (const seat of [0, 1, 3]) assert.deepEqual(next.players[seat].hand, g.players[seat].hand);
+    assert.deepEqual(next.discardPile, g.discardPile);
+    assert.deepEqual(allIds(next), allIds(g));
+    assert.equal(next.currentPlayerIndex, 0);
+  }
+  assert.deepEqual(g.players[2].hand.map(x => x.id), old, 'the original state is untouched');
+});
+test('Confusion refills from under the top card, and is refused when there are too few cards', () => {
+  const under = [c(Rank.Seven, H), c(Rank.Seven, C)];
+  const top = c(Rank.Nine, S);
+  const g = table([filler(), [c(Rank.Five, S), c(Rank.Five, D)]], top, { deck: [] });
+  g.discardPile = [...under, top];
+  const next = G.confuseOpponent(g);
+  assert.deepEqual(next.players[1].hand.map(x => x.id).sort(), under.map(x => x.id).sort());
+  assert.deepEqual(next.discardPile, [top]);
+  assert.deepEqual(allIds(next), allIds(g));
+  assert.equal(G.confuseOpponent(table([filler(), filler()], top, { deck: [c(Rank.Ace, H)] })), null);
 });
 
 console.log(`rules self-test: ${n} checks passed, ${games} full games played without an illegal move`);
