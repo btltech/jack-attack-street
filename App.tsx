@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { createNewGame, isValidMove, canPlay, startDoubleTime, startWildCard, wildDiscard, playCard, drawCard, getBotDecision, sortHand, chooseSuit, swapWith, clearPeek, botChooseSuit, botChooseSwap, confirmPassScreen, triggerPassScreen, saveStateForUndo, undoLastMove } from './core/game';
+import { createNewGame, isValidMove, canPlay, startDoubleTime, startWildCard, wildDiscard, confuseOpponent, playCard, drawCard, getBotDecision, sortHand, chooseSuit, swapWith, clearPeek, botChooseSuit, botChooseSwap, confirmPassScreen, triggerPassScreen, saveStateForUndo, undoLastMove } from './core/game';
 import { GameState, Card, Player, Suit, Rank, Difficulty, GameMode } from './core/types';
 import { playCardSound, playDrawSound, playShuffleSound, playAttackSound, playWinSound, playLoseSound, playClickSound, initAudio, cycleSoundMode, getSoundMode, playPowerUpSound, playCoinsSound, playEncourageSound } from './core/sounds';
 import type { SoundMode } from './core/sounds';
@@ -133,7 +133,12 @@ const App: React.FC = () => {
   // Drop A & B: Arcade impact banner, power-up inventory, X-Ray overlay, coins earned
   const [impact, setImpact] = useState<ImpactEvent | null>(null);
   const [inventory, setInventory] = useState<PowerUpInventory>(() => loadInventory());
-  const [xrayView, setXrayView] = useState<{ name: string; avatar: string; cards: Card[] } | null>(null);
+  const [xrayView, setXrayView] = useState<Player[] | null>(null); // opponents' hands while X-Ray is on
+  useEffect(() => {
+    if (!xrayView) return;
+    const timer = window.setTimeout(() => setXrayView(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [xrayView]);
   const [lastCoinsEarned, setLastCoinsEarned] = useState<number>(0);
 
   // Game tracking for enhanced stats
@@ -434,6 +439,7 @@ const App: React.FC = () => {
     setCurrentCommentary(null);
     setFlyingCard(null); // a card left mid-air by EXIT must not land in the new game
     setHiddenCardId(null);
+    setXrayView(null);
 
     // Reset game tracking
     gameStartTimeRef.current = Date.now();
@@ -504,13 +510,12 @@ const App: React.FC = () => {
     }
 
     if (powerUpId === 'peek_all') {
-      const opp = gameState.players.find((p) => p.isBot && p.hand.length > 0);
-      if (!opp) return;
-      if (!usePowerUp(powerUpId)) return;
+      const opponents = gameState.players.filter((p, i) => i !== 0 && p.hand.length > 0);
+      if (opponents.length === 0) return;
+      if (xrayView || !usePowerUp(powerUpId)) return;
       playPowerUpSound();
       setInventory(loadInventory());
-      setXrayView({ name: opp.name, avatar: opp.avatar, cards: [...opp.hand] });
-      window.setTimeout(() => setXrayView(null), 4500);
+      setXrayView(opponents.map((p) => ({ ...p, hand: sortHand([...p.hand]) })));
       return;
     }
 
@@ -528,23 +533,15 @@ const App: React.FC = () => {
     }
 
     if (powerUpId === 'shuffle_enemy') {
-      const oppIdx = gameState.players.findIndex((p) => p.isBot && p.hand.length > 0);
-      if (oppIdx < 0 || gameState.deck.length < 2) return;
+      const next = confuseOpponent(gameState);
+      if (!next) {
+        refuse('🌀 Not enough fresh cards to deal a new hand');
+        return;
+      }
       if (!usePowerUp(powerUpId)) return;
       playPowerUpSound();
       setInventory(loadInventory());
-      const deckCopy = [...gameState.deck];
-      const oppHand = [...gameState.players[oppIdx].hand];
-      const swapCount = Math.min(2, oppHand.length, deckCopy.length);
-      for (let i = 0; i < swapCount; i++) {
-        const r = Math.floor(Math.random() * oppHand.length);
-        const removed = oppHand.splice(r, 1)[0];
-        const drawn = deckCopy.pop()!;
-        oppHand.push(drawn);
-        deckCopy.unshift(removed);
-      }
-      const nextPlayers = gameState.players.map((p, i) => (i === oppIdx ? { ...p, hand: oppHand } : p));
-      apply({ ...gameState, deck: deckCopy, players: nextPlayers, lastAction: `🌀 Confused ${gameState.players[oppIdx].name}'s hand!` });
+      apply(next);
       return;
     }
 
@@ -1509,23 +1506,36 @@ const App: React.FC = () => {
       {/* X-Ray Vision Power-Up Overlay */}
       {xrayView && (
         <div
-          className="fixed inset-0 bg-black/75 flex items-center justify-center z-[95] p-4 cursor-pointer"
+          role="dialog"
+          aria-label="X-Ray Vision: your opponents' hands"
+          className="fixed inset-0 bg-black/75 flex items-center justify-center z-[95] p-3 cursor-pointer"
           onClick={() => setXrayView(null)}
         >
-          <div className="bg-indigo-950/95 border-4 border-cyan-400 rounded-3xl p-6 max-w-xl w-full text-center shadow-2xl">
-            <div className="text-3xl mb-1">👁️ X-RAY VISION</div>
-            <p className="text-sm font-bold text-cyan-200 mb-4">
-              {xrayView.avatar} {xrayView.name}&apos;s Hand ({xrayView.cards.length} cards)
-            </p>
-            <div className="flex flex-wrap justify-center gap-2">
-              {xrayView.cards.map((c) => (
-                <PlayingCard key={c.id} card={c} theme={currentTheme} />
-              ))}
-            </div>
-            <p className="text-xs text-purple-200 mt-4 animate-pulse">Tap anywhere to dismiss</p>
+          <div className="bg-indigo-950/95 border-4 border-cyan-400 rounded-3xl p-4 sm:p-6 max-w-xl w-full max-h-full overflow-y-auto text-center shadow-2xl">
+            <div className="text-2xl sm:text-3xl mb-2">👁️ X-RAY VISION</div>
+            {xrayView.map((opp) => (
+              <section key={opp.id} className="mb-3">
+                <h3 className="text-sm font-bold text-cyan-200 mb-1.5">
+                  {opp.avatar} {opp.name} ({opp.hand.length} card{opp.hand.length === 1 ? '' : 's'})
+                </h3>
+                <ul className="flex flex-wrap justify-center gap-1">
+                  {opp.hand.map((c) => (
+                    <li
+                      key={c.id}
+                      className={`w-10 h-14 rounded-lg bg-stone-50 flex flex-col items-center justify-center leading-none shadow ${c.suit === Suit.Hearts || c.suit === Suit.Diamonds ? 'text-red-700' : 'text-slate-950'}`}
+                    >
+                      <span className="font-card font-black text-xl">{c.rank}</span>
+                      <span className="text-lg">{c.suit}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+            <p className="text-xs text-purple-200 animate-pulse">Closes after 5 seconds, or tap to close</p>
           </div>
         </div>
       )}
+
       {/* Shake Animation Styles */}
       <style>{`
         @keyframes shake {

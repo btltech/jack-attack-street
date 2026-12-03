@@ -89,7 +89,7 @@ const PowerUpShop: React.FC<PowerUpShopProps> = ({ coins, onPurchase, onClose })
                                 key={powerUp.id}
                                 onClick={() => handlePurchase(powerUp)}
                                 disabled={!canAfford}
-                                className={`p-4 rounded-xl bg-gradient-to-br ${getRarityBg(powerUp.rarity)} border-2 transition-all ${canAfford
+                                className={`flex flex-col p-3 sm:p-4 rounded-xl bg-gradient-to-br ${getRarityBg(powerUp.rarity)} border-2 transition-all ${canAfford
                                     ? 'border-white/30 hover:border-white/60 hover:scale-105 cursor-pointer'
                                     : 'border-gray-600 opacity-50 cursor-not-allowed'
                                     }`}
@@ -99,10 +99,10 @@ const PowerUpShop: React.FC<PowerUpShopProps> = ({ coins, onPurchase, onClose })
                                 <div className={`text-xs uppercase font-bold ${getRarityColor(powerUp.rarity)}`}>
                                     {powerUp.rarity}
                                 </div>
-                                <div className="text-xs text-white/70 mt-1 line-clamp-2">
+                                <div className="text-xs text-white/80 mt-1 mb-2">
                                     {powerUp.description}
                                 </div>
-                                <div className="mt-2 flex items-center justify-between">
+                                <div className="mt-auto flex items-center justify-between">
                                     <span className="flex items-center gap-1 text-yellow-400 font-bold text-sm">
                                         🪙 {powerUp.cost}
                                     </span>

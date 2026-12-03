@@ -15,7 +15,7 @@ export type PowerUpEffect =
     | 'block_attack'   // Block the next attack directed at you
     | 'draw_best'      // Draw the best playable card from deck
     | 'extra_turn'     // Get an extra turn after this one
-    | 'shuffle_enemy'  // Shuffle an opponent's hand
+    | 'shuffle_enemy'  // Replace the leading opponent's hand
     | 'discard_wild';  // Discard any card, play any card
 
 // Available power-ups in the shop
@@ -60,7 +60,7 @@ export const powerUpCatalog: PowerUp[] = [
         id: 'shuffle_enemy',
         name: 'Confusion',
         emoji: '🌀',
-        description: 'Shuffle an opponent\'s hand randomly',
+        description: 'The opponent with the fewest cards trades their whole hand for new ones',
         cost: 35,
         effect: 'shuffle_enemy',
         rarity: 'common',
