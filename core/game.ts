@@ -238,6 +238,11 @@ const cloneState = (state: GameState): GameState => {
   };
 };
 
+const dropUndo = (state: GameState): void => {
+  state.canUndo = false;
+  state.previousState = null;
+};
+
 export const playCard = (currentState: GameState, cardId: string, rules?: GameRuleFlags): GameState => {
   if (currentState.winnerId) return currentState;
 
@@ -269,6 +274,7 @@ export const playCard = (currentState: GameState, cardId: string, rules?: GameRu
   if (player.hand.length === 0) {
     state.winnerId = player.id;
     state.lastAction = player.name === 'You' ? 'You win! 🎉' : `${player.name} wins! 🎉`;
+    dropUndo(state);
     return state;
   }
 
@@ -314,6 +320,8 @@ export const playCard = (currentState: GameState, cardId: string, rules?: GameRu
   if (stepsToAdvance > 0) {
     advanceTurn(state, stepsToAdvance);
   }
+  // A move can only be undone while it is still the same player's go (after a Queen, King or 8).
+  if (state.currentPlayerIndex !== currentState.currentPlayerIndex) dropUndo(state);
 
   return state;
 };
@@ -373,6 +381,7 @@ export const drawCard = (currentState: GameState): GameState => {
   state.pendingPickup = 0;
   state.coverRequired = false;
   advanceTurn(state, 1);
+  dropUndo(state); // drawing shows you a new card and ends your go: never undoable
 
   return state;
 };

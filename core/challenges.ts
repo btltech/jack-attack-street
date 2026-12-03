@@ -25,6 +25,7 @@ export interface DailyProgress {
     challengeId: string;
     completed: boolean;
     progress: number; // 0-100 percentage
+    claimed?: boolean; // the reward has been paid out
 }
 
 // Pre-defined challenges pool
@@ -77,9 +78,9 @@ const challengePool: Challenge[] = [
     {
         id: 'power_player',
         name: 'Power Player',
-        description: 'Use 5 power cards (Q, K, 7) in one game and win',
+        description: 'Play 3 Queens or Kings in one game and win',
         emoji: '💪',
-        condition: { type: 'use_power_cards', value: 5 },
+        condition: { type: 'use_power_cards', value: 3 },
         reward: { coins: 55 },
         difficulty: 'medium',
     },
@@ -204,7 +205,7 @@ export const checkChallengeCompletion = (
             break;
 
         case 'use_power_cards':
-            if (powerCardsUsed >= (challenge.condition.value || 5)) {
+            if (powerCardsUsed >= (challenge.condition.value || 3)) {
                 completed = true;
                 newProgress = 100;
             }
@@ -227,6 +228,14 @@ export const checkChallengeCompletion = (
     saveDailyProgress(updatedProgress);
 
     return { completed, progress: newProgress };
+};
+
+// Mark today's reward as paid. Returns false if it was already claimed or isn't earned yet.
+export const claimDailyReward = (): boolean => {
+    const progress = getDailyProgress();
+    if (!progress.completed || progress.claimed) return false;
+    saveDailyProgress({ ...progress, claimed: true });
+    return true;
 };
 
 // Get all challenges (for viewing in a list)

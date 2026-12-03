@@ -15,32 +15,30 @@ const CommentaryBubble: React.FC<CommentaryBubbleProps> = ({ commentary, positio
         const timer = setTimeout(() => {
             setIsVisible(false);
             setTimeout(onComplete, 300); // Wait for fade out
-        }, 2500);
+        }, 2000);
         return () => clearTimeout(timer);
     }, [onComplete]);
 
     // Position styles
     const positionStyles: Record<string, string> = {
-        top: 'top-24 left-1/2 -translate-x-1/2',
+        top: 'top-[4.5rem] sm:top-[4.75rem] right-[calc(50%+4.25rem)]',
         left: 'left-28 top-[45%]',
         right: 'right-28 top-[45%]',
     };
 
     return (
         <div
-            className={`absolute ${positionStyles[position]} z-[90] transition-all duration-300 ${isVisible ? 'opacity-100 scale-100' : 'opacity-0 scale-90'
+            className={`absolute ${positionStyles[position]} z-[90] pointer-events-none transition-all duration-300 ${isVisible ? 'opacity-100 scale-100' : 'opacity-0 scale-90'
                 }`}
         >
-            <div className="relative bg-white text-black px-6 py-3 rounded-2xl shadow-2xl border-4 border-yellow-400 max-w-[200px]">
+            <div className="relative bg-white text-black px-2.5 py-1.5 rounded-xl shadow-xl border-2 border-yellow-400 max-w-[6.75rem] sm:max-w-[12rem]">
                 {/* Speech bubble tail */}
-                <div className={`absolute w-4 h-4 bg-white border-b-4 border-r-4 border-yellow-400 transform rotate-45 ${position === 'top' ? '-bottom-2 left-1/2 -translate-x-1/2' :
-                        position === 'left' ? '-left-2 top-1/2 -translate-y-1/2 rotate-[135deg]' :
-                            '-right-2 top-1/2 -translate-y-1/2 rotate-[-45deg]'
+                <div className={`absolute w-2.5 h-2.5 bg-white border-yellow-400 top-1/2 -translate-y-1/2 rotate-45 ${position === 'left' ? '-left-[6px] border-b-2 border-l-2' : '-right-[6px] border-t-2 border-r-2'
                     }`} />
 
-                <div className="flex items-center gap-2">
-                    <span className="text-2xl">{commentary.emoji}</span>
-                    <span className="font-black text-lg">{commentary.text}</span>
+                <div className="flex items-center gap-1.5">
+                    <span className="text-base hidden sm:inline">{commentary.emoji}</span>
+                    <span className="font-black text-[11px] sm:text-sm leading-tight">{commentary.text}</span>
                 </div>
             </div>
         </div>

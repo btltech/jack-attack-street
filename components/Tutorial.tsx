@@ -125,7 +125,7 @@ const slides: GuideSlide[] = [
       <div className="grid grid-cols-2 gap-2.5 max-w-sm mx-auto py-2 text-left text-xs font-bold">
         <div className="bg-blue-500/25 border border-blue-400/50 rounded-xl p-3">🤖 <b>vs Bot</b><br /><span className="text-purple-200 font-normal">Easy, Med &amp; Hard</span></div>
         <div className="bg-emerald-500/25 border border-emerald-400/50 rounded-xl p-3">🌐 <b>Online Rooms</b><br /><span className="text-purple-200 font-normal">Shareable link + bots</span></div>
-        <div className="bg-amber-500/25 border border-amber-400/50 rounded-xl p-3">🏆 <b>Daily Seed</b><br /><span className="text-purple-200 font-normal">Same deck, global rank</span></div>
+        <div className="bg-amber-500/25 border border-amber-400/50 rounded-xl p-3">🏆 <b>Daily Deck</b><br /><span className="text-purple-200 font-normal">Same deck, global rank</span></div>
         <div className="bg-pink-500/25 border border-pink-400/50 rounded-xl p-3">👫 <b>Pass &amp; Play</b><br /><span className="text-purple-200 font-normal">Same-device party mode</span></div>
       </div>
     ),

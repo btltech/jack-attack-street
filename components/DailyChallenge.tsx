@@ -1,7 +1,7 @@
 // components/DailyChallenge.tsx - Daily Challenge Display Component
 
 import React, { useState, useEffect } from 'react';
-import { getTodaysChallenge, getDailyProgress, Challenge, DailyProgress } from '../core/challenges';
+import { getTodaysChallenge, getDailyProgress, claimDailyReward } from '../core/challenges';
 
 interface DailyChallengeProps {
     onClaim?: (reward: { coins: number; unlockId?: string }) => void;
@@ -26,7 +26,7 @@ const DailyChallenge: React.FC<DailyChallengeProps> = ({ onClaim }) => {
     }, [showModal]);
 
     const handleClaim = () => {
-        if (progress.completed && onClaim) {
+        if (onClaim && claimDailyReward()) {
             onClaim(challenge.reward);
             setShowModal(false);
         }
@@ -55,7 +55,7 @@ const DailyChallenge: React.FC<DailyChallengeProps> = ({ onClaim }) => {
                     <div className="flex items-center gap-2">
                         <span className="text-2xl">{challenge.emoji}</span>
                         <div>
-                            <h4 className="font-bold text-white text-sm">Daily Challenge</h4>
+                            <h4 className="font-bold text-white text-sm">Bonus Goal: {challenge.description}</h4>
                             <span className={`text-xs uppercase font-bold ${difficultyColor[challenge.difficulty]}`}>
                                 {challenge.difficulty}
                             </span>
@@ -67,7 +67,7 @@ const DailyChallenge: React.FC<DailyChallengeProps> = ({ onClaim }) => {
                             <span>{challenge.reward.coins}</span>
                         </div>
                         {progress.completed ? (
-                            <span className="text-xs text-green-400 font-bold">✅ Complete!</span>
+                            <span className="text-xs text-green-400 font-bold">{progress.claimed ? '✅ Claimed' : '🎁 Claim!'}</span>
                         ) : (
                             <span className="text-xs text-purple-300">{Math.round(progress.progress)}%</span>
                         )}
@@ -90,7 +90,7 @@ const DailyChallenge: React.FC<DailyChallengeProps> = ({ onClaim }) => {
                         {/* Header */}
                         <div className="text-center mb-6">
                             <span className="text-6xl mb-2 block">{challenge.emoji}</span>
-                            <h3 className="text-2xl font-black text-yellow-400">Daily Challenge</h3>
+                            <h3 className="text-2xl font-black text-yellow-400">Today&apos;s Bonus Goal</h3>
                             <span className={`inline-block mt-2 px-3 py-1 rounded-full text-xs uppercase font-bold ${difficultyBg[challenge.difficulty]} ${difficultyColor[challenge.difficulty]}`}>
                                 {challenge.difficulty}
                             </span>
@@ -136,7 +136,7 @@ const DailyChallenge: React.FC<DailyChallengeProps> = ({ onClaim }) => {
                             >
                                 Close
                             </button>
-                            {progress.completed && (
+                            {progress.completed && !progress.claimed && (
                                 <button
                                     onClick={handleClaim}
                                     className="flex-1 bg-green-500 hover:bg-green-400 text-white font-bold py-3 rounded-xl border-b-4 border-green-700 animate-pulse"
