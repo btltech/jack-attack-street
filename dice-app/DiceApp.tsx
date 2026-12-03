@@ -13,6 +13,7 @@ import DailyStreakBadge from '../components/DailyStreakBadge';
 import StreakReminder from '../components/StreakReminder';
 import { DiceBoard, DiceSubmitResult, fetchDiceBoard, submitDiceGame } from './api';
 import { buzz, isDiceMuted, playBank, playBust, playClick, playDoubles, playFinish, playRoll, setDiceMuted } from './sounds';
+import LegalLinks from '../components/LegalLinks';
 
 const SITE_URL = 'https://www.jackattackstreets.com/dice/';
 const SAVE_KEY = 'street-dice-daily-v1';
@@ -275,6 +276,7 @@ const DiceApp: React.FC = () => {
     <div className="min-h-screen bg-gradient-to-br from-rose-950 via-red-950 to-slate-950 text-white flex flex-col">
       {header}
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-5 flex items-center">{children}</main>
+      <LegalLinks />
     </div>
   );
 

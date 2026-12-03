@@ -206,7 +206,8 @@ const Tutorial: React.FC<TutorialProps> = ({ onComplete, onSkip }) => {
         </div>
 
         <div className="text-center mt-3 text-purple-300 text-xs font-bold tabular-nums">
-          Visual Guide • Step {currentStep + 1} of {slides.length}
+          Visual Guide • Step {currentStep + 1} of {slides.length} •{' '}
+          <a href="/rules/" target="_blank" rel="noopener" className="underline underline-offset-2 hover:text-white">Full rules</a>
         </div>
       </div>
     </div>

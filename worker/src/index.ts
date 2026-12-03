@@ -19,6 +19,22 @@ export interface Env extends PushEnv {
   DB: D1Database;
 }
 
+// Online rooms hold nicknames, so they are deleted after this long without activity (see /privacy/).
+const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
+
+// (Re)start the idle countdown. Each call replaces the previous alarm.
+const expireLater = (ctx: DurableObjectState): Promise<void> => ctx.storage.setAlarm(Date.now() + ROOM_TTL_MS);
+
+// The idle countdown ran out: delete the room, unless someone still has it open.
+const deleteIfAbandoned = async (ctx: DurableObjectState): Promise<boolean> => {
+  if (ctx.getWebSockets().length > 0) {
+    await expireLater(ctx);
+    return false;
+  }
+  await ctx.storage.deleteAll();
+  return true;
+};
+
 const getUtcDay = (): string => new Date().toISOString().slice(0, 10);
 const isValidDay = (d: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(d);
 
@@ -453,11 +469,14 @@ export class GameRoom extends DurableObject<Env> {
     const stored = await this.ctx.storage.get<RoomData>('room');
     if (stored) {
       this.room = stored;
+      // Rooms saved before idle expiry existed have no countdown yet.
+      if ((await this.ctx.storage.getAlarm()) === null) await expireLater(this.ctx);
       return stored;
     }
     const created = newRoom(code || 'ROOM', Date.now());
     this.room = created;
     await this.ctx.storage.put('room', created);
+    await expireLater(this.ctx);
     return created;
   }
 
@@ -467,7 +486,7 @@ export class GameRoom extends DurableObject<Env> {
     if (this.room.phase === 'playing' && this.room.deadline > 0) {
       await this.ctx.storage.setAlarm(Math.max(Date.now() + 50, this.room.deadline));
     } else {
-      await this.ctx.storage.deleteAlarm();
+      await expireLater(this.ctx);
     }
   }
 
@@ -631,7 +650,14 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
-    const room = await this.loadRoom();
+    // Read storage directly: loadRoom would recreate a room that is already gone.
+    const room = this.room ?? (await this.ctx.storage.get<RoomData>('room'));
+    if (!room) return;
+    this.room = room;
+    if (room.phase !== 'playing' || room.deadline <= 0) {
+      if (await deleteIfAbandoned(this.ctx)) this.room = null;
+      return;
+    }
     const now = Date.now();
     const changed = tick(room, now);
     if (changed) {
@@ -660,12 +686,22 @@ export class AyoRoom extends DurableObject<Env> {
     const stored = await this.ctx.storage.get<AyoRoomData>('ayo_room');
     if (stored) {
       this.room = stored;
+      if ((await this.ctx.storage.getAlarm()) === null) await expireLater(this.ctx);
       return stored;
     }
     const created: AyoRoomData = { code: code || 'AYO', phase: 'lobby', seats: [], wins: {}, game: null };
     this.room = created;
-    await this.ctx.storage.put('ayo_room', created);
+    await this.save(created);
     return created;
+  }
+
+  private async save(room: AyoRoomData): Promise<void> {
+    await this.ctx.storage.put('ayo_room', room);
+    await expireLater(this.ctx);
+  }
+
+  async alarm(): Promise<void> {
+    if (await deleteIfAbandoned(this.ctx)) this.room = null;
   }
 
   private send(ws: WebSocket, msg: unknown): void {
@@ -744,7 +780,7 @@ export class AyoRoom extends DurableObject<Env> {
         room.seats.push({ id: guestId, name: cleanName(msg.name), connected: true });
       }
       ws.serializeAttachment({ id: guestId } satisfies SocketAttachment);
-      await this.ctx.storage.put('ayo_room', room);
+      await this.save(room);
       this.broadcast();
       return;
     }
@@ -769,7 +805,7 @@ export class AyoRoom extends DurableObject<Env> {
       room.game = createAyoGame(ruleSet);
       room.game.lastAction = `${room.seats[0].name}'s turn to sow!`;
       room.phase = 'playing';
-      await this.ctx.storage.put('ayo_room', room);
+      await this.save(room);
       this.broadcast();
       return;
     }
@@ -791,7 +827,7 @@ export class AyoRoom extends DurableObject<Env> {
           if (winSeat) room.wins[winSeat.id] = (room.wins[winSeat.id] || 0) + 1;
         }
       }
-      await this.ctx.storage.put('ayo_room', room);
+      await this.save(room);
       this.broadcast();
     }
   }
@@ -806,7 +842,7 @@ export class AyoRoom extends DurableObject<Env> {
     if (idx >= 0) {
       if (room.phase === 'lobby') room.seats.splice(idx, 1);
       else room.seats[idx].connected = false;
-      await this.ctx.storage.put('ayo_room', room);
+      await this.save(room);
       this.broadcast();
     }
   }
