@@ -20,6 +20,7 @@ import StreakReminder from '../components/StreakReminder';
 import { syncReminders } from '../core/pwa';
 import AyoTutorial, { hasSeenTutorial } from './AyoTutorial';
 import { flySeedsToScore } from './effects';
+import LegalLinks from '../components/LegalLinks';
 
 interface AyoProfile {
   xp: number;
@@ -1586,6 +1587,7 @@ const AyoApp: React.FC = () => {
           </div>
         </div>
       </main>
+      <LegalLinks rules="/ayo-rules/" />
     </div>
   );
 };

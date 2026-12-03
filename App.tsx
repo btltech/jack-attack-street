@@ -33,6 +33,7 @@ import { getTodaysChallenge, getDailyProgress, checkChallengeCompletion } from '
 import { getCurrentTheme, CardTheme, unlockTheme, isThemeUnlocked } from './core/themes';
 import { loadInventory, usePowerUp, powerUpCatalog, PowerUpInventory } from './core/powerups';
 import { PersonalityType, getCurrentPersonality, getStyledCommentary } from './core/commentaryPersonalities';
+import LegalLinks from './components/LegalLinks';
 
 type GameView = 'menu' | 'playing' | 'gameover' | 'online';
 
@@ -1100,6 +1101,8 @@ const App: React.FC = () => {
             </div>
           </div>
         </main>
+
+        <LegalLinks rules="/rules/" />
 
         {/* Rules Modal */}
         {showRules && (

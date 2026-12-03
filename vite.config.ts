@@ -25,6 +25,7 @@ export default defineConfig(() => {
           rules: path.resolve(__dirname, 'rules/index.html'),
           ayoRules: path.resolve(__dirname, 'ayo-rules/index.html'),
           privacy: path.resolve(__dirname, 'privacy/index.html'),
+          terms: path.resolve(__dirname, 'terms/index.html'),
         },
       },
     },

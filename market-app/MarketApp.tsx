@@ -283,7 +283,7 @@ export function MarketApp() {
             <p>The daily trades are the same for everyone, and your picks and daily streak are saved in this browser. Finishing the daily keeps the streak going. Practice gives you random trades. There’s no timer.</p>
           </div>
         </details>
-        <footer><a href="/">Jack Attack Streets</a><a href="/privacy/">Privacy</a></footer>
+        <footer><a href="/">Jack Attack Streets</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a></footer>
       </main>
     </>
   );
