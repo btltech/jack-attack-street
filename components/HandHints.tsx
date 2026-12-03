@@ -8,6 +8,7 @@ interface HandHintsProps {
     gameState: GameState;
     enabled: boolean;
     rules?: GameRuleFlags;
+    powerUpsShown?: boolean; // on phones the hint then moves up, clear of the power-up row
 }
 
 interface CardSuggestion {
@@ -95,7 +96,7 @@ const getCardSuggestions = (gameState: GameState, rules?: GameRuleFlags): CardSu
     return suggestions.sort((a, b) => b.priority - a.priority);
 };
 
-const HandHints: React.FC<HandHintsProps> = ({ gameState, enabled, rules }) => {
+const HandHints: React.FC<HandHintsProps> = ({ gameState, enabled, rules, powerUpsShown }) => {
     if (!enabled) return null;
 
     const isPlayerTurn = gameState.currentPlayerIndex === 0;
@@ -104,7 +105,10 @@ const HandHints: React.FC<HandHintsProps> = ({ gameState, enabled, rules }) => {
     const suggestions = getCardSuggestions(gameState, rules);
     const bestSuggestion = suggestions[0];
 
-    const positionClasses = "fixed top-[4.25rem] right-4 max-md:top-auto max-md:bottom-[16.75rem] max-md:left-1/2 max-md:right-auto max-md:-translate-x-1/2 max-md:w-max z-40 max-w-[260px] text-center shadow-lg pointer-events-none";
+    const phonePosition = powerUpsShown
+        ? "max-sm:top-[11.75rem] sm:max-md:top-auto sm:max-md:bottom-[16.75rem]"
+        : "max-md:top-auto max-md:bottom-[16.75rem]";
+    const positionClasses = `fixed top-[4.25rem] right-4 ${phonePosition} max-md:left-1/2 max-md:right-auto max-md:-translate-x-1/2 max-md:w-max z-40 max-w-[260px] text-center shadow-lg pointer-events-none`;
 
     if (!bestSuggestion) {
         if (gameState.pendingPickup > 0) {

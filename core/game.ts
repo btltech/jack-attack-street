@@ -98,6 +98,18 @@ const advanceTurn = (state: GameState, steps: number = 1) => {
   state.currentPlayerIndex = nextIndex;
 };
 
+// Passes the turn on, unless Double Time keeps it. An attack, or a skip with 3+ players, has to
+// land on an opponent first, so the extra turn then waits for the holder's next go.
+const passTurn = (state: GameState, steps: number = 1) => {
+  const mover = state.players[state.currentPlayerIndex];
+  if (state.extraTurnFor === mover.id && steps === 1 && state.pendingPickup === 0) {
+    state.extraTurnFor = null;
+    state.lastAction += ' ⏩ Double Time: go again!';
+    return;
+  }
+  advanceTurn(state, steps);
+};
+
 // --- GAME ACTIONS ---
 
 const BOT_AVATARS = ['🐯', '🐼', '🦊', '🐨', '🦁', '🐸', '🦄', '🐙'];
@@ -265,6 +277,7 @@ export const playCard = (currentState: GameState, cardId: string, rules?: GameRu
   // Playing any card also covers a Queen that was waiting for it.
   state.chosenSuit = null;
   state.coverRequired = false;
+  state.wildStep = null;
   state.peekingCard = null;
   state.peekingPlayerId = null;
 
@@ -318,7 +331,7 @@ export const playCard = (currentState: GameState, cardId: string, rules?: GameRu
   state.lastAction = actionText;
 
   if (stepsToAdvance > 0) {
-    advanceTurn(state, stepsToAdvance);
+    passTurn(state, stepsToAdvance);
   }
   // A move can only be undone while it is still the same player's go (after a Queen, King or 8).
   if (state.currentPlayerIndex !== currentState.currentPlayerIndex) dropUndo(state);
@@ -380,7 +393,8 @@ export const drawCard = (currentState: GameState): GameState => {
   // 4. Clear penalty and advance turn
   state.pendingPickup = 0;
   state.coverRequired = false;
-  advanceTurn(state, 1);
+  state.wildStep = null;
+  passTurn(state);
   dropUndo(state); // drawing shows you a new card and ends your go: never undoable
 
   return state;
@@ -486,6 +500,56 @@ export const performBotTurn = (currentState: GameState): GameState => {
   }
 };
 
+// --- SHOP POWER-UPS ---
+// Each returns the new state, or null when it can't be used now (so the item isn't spent).
+
+/** Whether `card` may be played now, including a Wild Card's free play. */
+export const canPlay = (state: GameState, card: Card, rules?: GameRuleFlags): boolean =>
+  state.wildStep === 'play' ||
+  isValidMove(card, state.discardPile[state.discardPile.length - 1], state.pendingPickup, state.chosenSuit, rules, state.coverRequired);
+
+/** Double Time: take another turn after this one. */
+export const startDoubleTime = (currentState: GameState): GameState | null => {
+  const player = currentState.players[currentState.currentPlayerIndex];
+  if (currentState.winnerId || currentState.extraTurnFor === player.id) return null;
+  const state = cloneState(currentState);
+  state.extraTurnFor = player.id;
+  state.lastAction = '⏩ Double Time! You get another turn after this one.';
+  dropUndo(state);
+  return state;
+};
+
+/** Wild Card: throw away any card, then play any card. It can't be used to dodge an attack. */
+export const startWildCard = (currentState: GameState): GameState | null => {
+  if (currentState.winnerId || currentState.wildStep || currentState.pendingPickup > 0) return null;
+  const state = cloneState(currentState);
+  state.wildStep = 'discard';
+  state.lastAction = '🃏 Wild Card! Pick any card to throw away.';
+  dropUndo(state);
+  return state;
+};
+
+/** The thrown-away card goes under the top card and has no effect. Throwing away your last card wins. */
+export const wildDiscard = (currentState: GameState, cardId: string): GameState | null => {
+  if (currentState.winnerId || currentState.wildStep !== 'discard') return null;
+  const state = cloneState(currentState);
+  const player = state.players[state.currentPlayerIndex];
+  const index = player.hand.findIndex(c => c.id === cardId);
+  if (index === -1) return null;
+  const [card] = player.hand.splice(index, 1);
+  state.discardPile.splice(state.discardPile.length - 1, 0, card);
+  if (player.hand.length === 0) {
+    state.winnerId = player.id;
+    state.wildStep = null;
+    state.lastAction = player.name === 'You' ? 'You win! 🎉' : `${player.name} wins! 🎉`;
+  } else {
+    state.wildStep = 'play';
+    state.lastAction = `🃏 Threw away ${card.rank}${card.suit}. Now play any card.`;
+  }
+  dropUndo(state);
+  return state;
+};
+
 // --- POWER-UP CARD ACTIONS ---
 
 // Queen: Choose the new suit
@@ -498,7 +562,7 @@ export const chooseSuit = (currentState: GameState, suit: Suit): GameState => {
   state.lastAction = `👑 Changed suit to ${suit}!`;
 
   // Now advance turn
-  advanceTurn(state, 1);
+  passTurn(state);
 
   return state;
 };
