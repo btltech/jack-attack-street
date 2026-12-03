@@ -90,6 +90,10 @@ export interface GameState {
   showPassScreen: boolean;
   nextPlayerName: string;
 
+  // Shop power-ups (games against bots only)
+  extraTurnFor?: string | null;           // Double Time: this player keeps the turn once more
+  wildStep?: 'discard' | 'play' | null;   // Wild Card: throw one away, then play any card
+
   // Undo support
   previousState: GameState | null;
   canUndo: boolean;

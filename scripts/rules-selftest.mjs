@@ -284,4 +284,69 @@ test('an online room plays to a finish with bots', () => {
   }
 });
 
+// ---- Shop power-ups ----
+const doubled = (hands, top, extra) => G.startDoubleTime(table(hands, top, extra));
+
+test('Double Time: you go again once after your turn, then play passes normally', () => {
+  const g = doubled([[c(Rank.Five, S), c(Rank.Six, S), c(Rank.Seven, S)], filler()], c(Rank.Nine, S));
+  const first = G.playCard(g, g.players[0].hand[0].id);
+  assert.equal(first.currentPlayerIndex, 0);
+  assert.equal(first.extraTurnFor, null);
+  assert.equal(G.playCard(first, first.players[0].hand[0].id).currentPlayerIndex, 1);
+});
+test('Double Time: drawing also ends only the first turn', () => {
+  const first = G.drawCard(doubled([[c(Rank.Five, H)], filler()], c(Rank.Nine, S)));
+  assert.equal(first.currentPlayerIndex, 0);
+  assert.equal(G.drawCard(first).currentPlayerIndex, 1);
+});
+test('Double Time: it does not cancel an attack, and applies after you pick up', () => {
+  const g = doubled([[c(Rank.Five, H)], filler()], c(Rank.Two, S), { pendingPickup: 2 });
+  assert.equal(g.pendingPickup, 2);
+  const next = G.drawCard(g);
+  assert.equal(next.players[0].hand.length, 3);
+  assert.equal(next.currentPlayerIndex, 0);
+});
+test('Double Time: waits while your attack or 3-player skip lands on an opponent', () => {
+  const attack = doubled([[c(Rank.Two, S), c(Rank.Five, S)], filler()], c(Rank.Nine, S));
+  const a1 = G.playCard(attack, attack.players[0].hand[0].id);
+  assert.equal(a1.currentPlayerIndex, 1);
+  assert.equal(a1.extraTurnFor, a1.players[0].id);
+  const skip = doubled([[c(Rank.Eight, S), c(Rank.Five, S)], filler(), filler()], c(Rank.Nine, S));
+  const s1 = G.playCard(skip, skip.players[0].hand[0].id);
+  assert.equal(s1.currentPlayerIndex, 2);
+  assert.equal(s1.extraTurnFor, s1.players[0].id);
+});
+test('Double Time cannot be stacked', () => {
+  assert.equal(G.startDoubleTime(doubled([filler(), filler()], c(Rank.Nine, S))), null);
+});
+test('Wild Card: throw one away without effect, then play any card with its effect', () => {
+  const hand = [c(Rank.Two, H), c(Rank.King, D), c(Rank.Two, C), c(Rank.Four, D)];
+  const start = G.startWildCard(table([hand, filler()], c(Rank.Nine, S)));
+  const thrown = G.wildDiscard(start, hand[0].id);
+  assert.equal(thrown.players[0].hand.length, 3);
+  assert.equal(thrown.pendingPickup, 0);
+  assert.equal(thrown.discardPile.at(-1).rank, Rank.Nine);
+  assert.equal(thrown.discardPile.length, 2);
+  assert.equal(thrown.currentPlayerIndex, 0);
+  assert.equal(G.canPlay(thrown, hand[2]), true);
+  const played = G.playCard(thrown, hand[2].id);
+  assert.equal(played.discardPile.at(-1).id, hand[2].id);
+  assert.equal(played.pendingPickup, 2);
+  assert.equal(played.wildStep, null);
+  assert.equal(played.currentPlayerIndex, 1);
+});
+test('Wild Card: refused under attack, free play lost if you draw, last card thrown away wins', () => {
+  assert.equal(G.startWildCard(table([filler(), filler()], c(Rank.Two, S), { pendingPickup: 2 })), null);
+  const two = G.wildDiscard(G.startWildCard(table([filler(), filler()], c(Rank.Nine, S))), filler()[0].id);
+  assert.equal(G.drawCard(two).wildStep, null);
+  const last = [c(Rank.Four, D)];
+  const won = G.wildDiscard(G.startWildCard(table([last, filler()], c(Rank.Nine, S))), last[0].id);
+  assert.equal(won.winnerId, won.players[0].id);
+});
+test('a power-up clears any earlier Undo', () => {
+  const g = G.saveStateForUndo(table([filler(), filler()], c(Rank.Nine, S)));
+  assert.equal(G.undoLastMove(G.startDoubleTime(g)), null);
+  assert.equal(G.undoLastMove(G.startWildCard(g)), null);
+});
+
 console.log(`rules self-test: ${n} checks passed, ${games} full games played without an illegal move`);

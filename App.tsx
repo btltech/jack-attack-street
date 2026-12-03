@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { createNewGame, isValidMove, playCard, drawCard, getBotDecision, sortHand, chooseSuit, swapWith, clearPeek, botChooseSuit, botChooseSwap, confirmPassScreen, triggerPassScreen, saveStateForUndo, undoLastMove } from './core/game';
+import { createNewGame, isValidMove, canPlay, startDoubleTime, startWildCard, wildDiscard, playCard, drawCard, getBotDecision, sortHand, chooseSuit, swapWith, clearPeek, botChooseSuit, botChooseSwap, confirmPassScreen, triggerPassScreen, saveStateForUndo, undoLastMove } from './core/game';
 import { GameState, Card, Player, Suit, Rank, Difficulty, GameMode } from './core/types';
 import { playCardSound, playDrawSound, playShuffleSound, playAttackSound, playWinSound, playLoseSound, playClickSound, initAudio, cycleSoundMode, getSoundMode, playPowerUpSound, playCoinsSound, playEncourageSound } from './core/sounds';
 import type { SoundMode } from './core/sounds';
@@ -459,7 +459,14 @@ const App: React.FC = () => {
   // --- IN-GAME POWER-UP ACTIVATION ---
   const handleUsePowerUp = (powerUpId: string) => {
     if (!gameState || view !== 'playing' || gameState.currentPlayerIndex !== 0 || isDailySeedRun) return;
+    if (flyingCard) return; // the card in the air would overwrite the power-up when it lands
     if (!inventory[powerUpId] || inventory[powerUpId] <= 0) return;
+    const refuse = (message: string) => {
+      setErrorMsg(message);
+      setTimeout(() => setErrorMsg(null), 2200);
+    };
+    // A power-up can't be taken back, so neither can the moves before it.
+    const apply = (next: GameState) => setGameState({ ...next, canUndo: false, previousState: null });
 
     const topCard = gameState.discardPile[gameState.discardPile.length - 1];
 
@@ -472,7 +479,7 @@ const App: React.FC = () => {
       if (!usePowerUp(powerUpId)) return;
       playPowerUpSound();
       setInventory(loadInventory());
-      setGameState({ ...gameState, pendingPickup: 0, lastAction: '🛡️ Shield blocked the attack!' });
+      apply({ ...gameState, pendingPickup: 0, lastAction: '🛡️ Shield blocked the attack!' });
       setImpact({ id: Date.now(), title: '🛡️ ATTACK BLOCKED!', tone: 'shield' });
       return;
     }
@@ -492,7 +499,7 @@ const App: React.FC = () => {
       const nextPlayers = gameState.players.map((p, i) =>
         i === 0 ? { ...p, hand: sortHand([...p.hand, found]) } : p
       );
-      setGameState({ ...gameState, deck: nextDeck, players: nextPlayers, lastAction: `🍀 Lucky Draw pulled ${found.rank}${found.suit}!` });
+      apply({ ...gameState, deck: nextDeck, players: nextPlayers, lastAction: `🍀 Lucky Draw pulled ${found.rank}${found.suit}!` });
       return;
     }
 
@@ -508,10 +515,15 @@ const App: React.FC = () => {
     }
 
     if (powerUpId === 'discard_wild') {
+      const next = startWildCard(gameState);
+      if (!next) {
+        refuse(gameState.pendingPickup > 0 ? "🃏 Wild Card can't dodge an attack" : '🃏 Wild Card is already active');
+        return;
+      }
       if (!usePowerUp(powerUpId)) return;
       playPowerUpSound();
       setInventory(loadInventory());
-      setGameState({ ...gameState, pendingPickup: 0, pendingSuitChoice: true, lastAction: '🃏 Wild Power-Up! Choose any suit!' });
+      apply(next);
       return;
     }
 
@@ -532,17 +544,20 @@ const App: React.FC = () => {
         deckCopy.unshift(removed);
       }
       const nextPlayers = gameState.players.map((p, i) => (i === oppIdx ? { ...p, hand: oppHand } : p));
-      setGameState({ ...gameState, deck: deckCopy, players: nextPlayers, lastAction: `🌀 Confused ${gameState.players[oppIdx].name}'s hand!` });
+      apply({ ...gameState, deck: deckCopy, players: nextPlayers, lastAction: `🌀 Confused ${gameState.players[oppIdx].name}'s hand!` });
       return;
     }
 
     if (powerUpId === 'extra_turn') {
+      const next = startDoubleTime(gameState);
+      if (!next) {
+        refuse('⏩ Double Time is already active');
+        return;
+      }
       if (!usePowerUp(powerUpId)) return;
       playPowerUpSound();
       setInventory(loadInventory());
-      setErrorMsg('⏩ Double Time active — draw skipped & stay on your turn!');
-      setTimeout(() => setErrorMsg(null), 2200);
-      setGameState({ ...gameState, pendingPickup: 0, lastAction: '⏩ Double Time! Take another move!' });
+      apply(next);
     }
   };
 
@@ -599,7 +614,20 @@ const App: React.FC = () => {
     const activeRules = isDailySeedRun ? undefined : gameRules;
     const topCard = gameState.discardPile[gameState.discardPile.length - 1];
     const mustPickup = gameState.pendingPickup > 0;
-    const valid = isValidMove(card, topCard, gameState.pendingPickup, gameState.chosenSuit, activeRules, gameState.coverRequired);
+    const valid = canPlay(gameState, card, activeRules);
+
+    // Wild Card, first step: this tap throws the card away.
+    if (gameState.wildStep === 'discard') {
+      setErrorMsg(null);
+      triggerPlayAnimation(card, e.currentTarget.getBoundingClientRect(), () => {
+        playCardSound();
+        const next = wildDiscard(gameState, card.id);
+        if (!next) return;
+        setGameState(next);
+        checkWin(next);
+      });
+      return;
+    }
 
     if (mustPickup && !valid) {
       const isBlackJackTop = topCard.rank === Rank.Jack && (topCard.suit === Suit.Spades || topCard.suit === Suit.Clubs);
@@ -680,6 +708,11 @@ const App: React.FC = () => {
   const handleDrawClick = () => {
     if (view !== 'playing' || !gameState || flyingCard) return;
     if (gameState.players[gameState.currentPlayerIndex].isBot) return;
+    if (gameState.wildStep === 'discard') {
+      setErrorMsg('🃏 Pick a card to throw away first');
+      setTimeout(() => setErrorMsg(null), 2000);
+      return;
+    }
 
     const prevIdx = gameState.currentPlayerIndex;
     const wasPenalty = gameState.pendingPickup > 0;
@@ -1623,7 +1656,7 @@ const App: React.FC = () => {
       </div>
 
       {/* HAND HINTS */}
-      <HandHints gameState={gameState} enabled={hintsEnabled} rules={isDailySeedRun ? undefined : gameRules} />
+      <HandHints gameState={gameState} enabled={hintsEnabled && !gameState.wildStep} rules={isDailySeedRun ? undefined : gameRules} powerUpsShown={ownedPowerUps.length > 0} />
 
       {/* ERROR MESSAGE / TOAST - Accessible live alert */}
       {errorMsg && (
@@ -1723,14 +1756,16 @@ const App: React.FC = () => {
       {/* PLAYER HAND */}
       <div ref={playerHandRef} className="absolute bottom-0 left-0 right-0 flex flex-col items-center pb-safe pt-2 z-30">
         {/* In-Game Power-Up Belt (Solo non-Daily Seed) */}
+        {/* One scrolling row on phones; a column down the left side on wider screens, clear of the piles. */}
         {ownedPowerUps.length > 0 && isPlayerTurn && (
-          <div className="flex gap-1.5 items-center mb-2 z-50 flex-wrap justify-center px-2">
+          <div className="max-w-full overflow-x-auto mb-2 z-50 sm:fixed sm:left-3 sm:top-[4.75rem] sm:mb-0 sm:overflow-visible">
+          <div className="flex gap-1.5 items-center w-max mx-auto px-2 py-0.5 sm:flex-col sm:items-start sm:px-0">
             {ownedPowerUps.map((pu) => (
               <button
                 key={pu.id}
                 onClick={() => handleUsePowerUp(pu.id)}
                 title={`${pu.name}: ${pu.description}`}
-                className="bg-black/45 hover:bg-purple-600/80 backdrop-blur-md text-white text-xs font-bold px-3 py-1.5 rounded-full border border-yellow-400/50 shadow-md transition-all hover:scale-105 flex items-center gap-1"
+                className="bg-black/45 hover:bg-purple-600/80 backdrop-blur-md text-white text-xs font-bold px-3 py-1.5 rounded-full border border-yellow-400/50 shadow-md transition-all hover:scale-105 flex items-center gap-1 whitespace-nowrap"
               >
                 <span>{pu.emoji}</span>
                 <span>{pu.name}</span>
@@ -1740,13 +1775,18 @@ const App: React.FC = () => {
               </button>
             ))}
           </div>
+          </div>
         )}
 
         {/* Control Bar */}
         <div className="flex gap-2 sm:gap-3 items-center justify-center w-full px-2 mb-3 z-50">
           <div className={`sign-text whitespace-nowrap px-3 sm:px-5 py-2 rounded-lg text-sm md:text-base transition-all ${isPlayerTurn ? mustPickup ? 'plaque text-red-100 scale-105 animate-bounce' : 'plaque-active' : 'plaque text-stone-400'}`} style={isPlayerTurn && mustPickup ? { borderColor: '#f87171', boxShadow: '0 0 24px 2px rgba(248,113,113,0.5), 0 2px 0 rgba(0,0,0,0.55)' } : undefined}>
             {isPlayerTurn
-              ? (mustPickup ? 'DEFEND OR DRAW!' : isLocalMP ? `${humanPlayer.name.toUpperCase()}'S TURN!` : 'YOUR TURN!')
+              ? (mustPickup ? 'DEFEND OR DRAW!'
+                : gameState.wildStep === 'discard' ? 'THROW ONE AWAY'
+                : gameState.wildStep === 'play' ? 'PLAY ANY CARD'
+                : isLocalMP ? `${humanPlayer.name.toUpperCase()}'S TURN!` : 'YOUR TURN!')
+                + (gameState.extraTurnFor === humanPlayer.id ? ' ⏩' : '')
               : 'WAITING...'}
           </div>
           {isPlayerTurn && <button onClick={handleSortClick} aria-label="Sort cards" className="plaque hover:brightness-125 text-amber-100 font-bold px-3 sm:px-4 py-2.5 rounded-lg active:translate-y-0.5 transition-all text-sm md:text-base whitespace-nowrap">Sort<span className="hidden sm:inline"> Cards</span></button>}
@@ -1775,7 +1815,7 @@ const App: React.FC = () => {
         <div className={`flex flex-nowrap w-max mx-auto pb-4 min-h-[145px] items-end ${handScrolls ? 'px-8' : 'px-4'}`}>
           {humanPlayer.hand.map((card, i) => {
             const canStack = mustPickup && isValidMove(card, topCard, gameState.pendingPickup, gameState.chosenSuit, activeRules, gameState.coverRequired);
-            const normalPlay = !mustPickup && isPlayerTurn && isValidMove(card, topCard, 0, gameState.chosenSuit, activeRules, gameState.coverRequired);
+            const normalPlay = !mustPickup && isPlayerTurn && (Boolean(gameState.wildStep) || isValidMove(card, topCard, 0, gameState.chosenSuit, activeRules, gameState.coverRequired));
             const playable = canStack || normalPlay;
             const isHidden = card.id === hiddenCardId;
             const center = (humanPlayer.hand.length - 1) / 2;
