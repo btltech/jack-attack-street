@@ -35,7 +35,7 @@ const section = (title, sql) => {
   }
 };
 
-section('Daily active people, last 14 days (distinct browsers that opened a game)', `
+section('Daily active people, last 14 days (distinct browsers; site = home page)', `
   SELECT day, game, COUNT(DISTINCT anon) AS people
   FROM events WHERE event = 'app_open' AND day >= date('now', '-14 day')
   GROUP BY day, game ORDER BY day DESC, game`);

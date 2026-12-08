@@ -3,10 +3,9 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import type { Card, Suit, Difficulty } from './types';
 import type { View, ServerMsg, ClientMsg } from './roomEngine';
 
-const DEFAULT_API_BASE = 'https://jack-attack-rooms.btltech.workers.dev';
-export const ROOMS_API_BASE: string =
-  (typeof import.meta !== 'undefined' && (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_ROOMS_API_URL) ||
-  DEFAULT_API_BASE;
+import { ROOMS_API_BASE } from './apiBase';
+
+export { ROOMS_API_BASE };
 
 const GUEST_ID_KEY = 'jack-attack-guest-id';
 const NICKNAME_KEY = 'jack-attack-nickname';

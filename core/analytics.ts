@@ -4,7 +4,7 @@
 // NOT the guest id used for scores and rooms, and the UTC day this browser was first seen. No IP,
 // name, or account is stored. Honours Do Not Track, and anyone can opt out with
 // localStorage.setItem('ja-analytics-off', '1').
-import { ROOMS_API_BASE } from './online';
+import { ROOMS_API_BASE } from './apiBase';
 
 export type AnalyticsGame = 'jack' | 'ayo' | 'dice' | 'market' | 'site';
 

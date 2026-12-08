@@ -68,7 +68,7 @@ engine and prints how different banking thresholds score. Art: `python3 scripts/
 
 ## Usage analytics
 
-Both games send a few anonymous events (opened, game started/finished, daily won, shared, tutorial progress) to the Worker's `/api/event`, which stores them in the `events` table of the D1 database (created automatically on first use; `worker/schema.sql` is the reference copy). Each browser gets a random id that is separate from the guest id used for scores and rooms. No IP address, name or account is stored. Do Not Track is honoured, and `localStorage.setItem('ja-analytics-off', '1')` opts a browser out. Local development hosts are skipped unless `ja-analytics-debug` is `1`.
+The home page and the games send a few anonymous events (opened, game started/finished, daily won, shared, tutorial progress; the home page only sends "opened") to the Worker's `/api/event`, which stores them in the `events` table of the D1 database (created automatically on first use; `worker/schema.sql` is the reference copy). Each browser gets a random id that is separate from the guest id used for scores and rooms. No IP address, name or account is stored. Do Not Track is honoured, and `localStorage.setItem('ja-analytics-off', '1')` opts a browser out. Local development hosts are skipped unless `ja-analytics-debug` is `1`.
 
 Read the numbers (daily players, day-1/day-7 return, funnel, tutorial drop-off) with:
 
