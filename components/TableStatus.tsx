@@ -18,7 +18,7 @@ export default function TableStatus({ message, pendingPickup, chosenSuit }: Tabl
         </span>
       ) : chosenSuit && (
         <span className="bg-yellow-400 text-slate-950 font-display font-black text-sm md:text-base px-3 py-1 rounded-full border-2 border-white whitespace-nowrap">
-          Wild Suit: <span className={chosenSuit === '♥' || chosenSuit === '♦' ? 'text-red-700' : ''}>{chosenSuit}</span>
+          Suit: <span className={chosenSuit === '♥' || chosenSuit === '♦' ? 'text-red-700' : ''}>{chosenSuit}</span>
         </span>
       )}
     </div>

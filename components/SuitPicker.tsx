@@ -1,4 +1,4 @@
-// components/SuitPicker.tsx - Modal for Queen wild card suit selection
+// components/SuitPicker.tsx - Modal for naming the next suit after an Ace
 import React from 'react';
 import { Suit } from '../core/types';
 
@@ -17,8 +17,8 @@ const SuitPicker: React.FC<SuitPickerProps> = ({ onSelectSuit }) => {
     return (
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-[100] animate-in fade-in">
             <div className="bg-white rounded-3xl p-8 shadow-2xl border-4 border-yellow-400 max-w-sm w-full mx-4">
-                <h2 className="text-3xl font-black text-center text-purple-600 mb-2">👑 WILD CARD!</h2>
-                <p className="text-center text-gray-600 font-bold mb-6">Choose a suit:</p>
+                <h2 className="text-3xl font-black text-center text-purple-600 mb-2">🅰️ ACE!</h2>
+                <p className="text-center text-gray-600 font-bold mb-6">Name the next suit:</p>
 
                 <div className="grid grid-cols-2 gap-4">
                     {suits.map(({ suit, color, hoverColor }) => (

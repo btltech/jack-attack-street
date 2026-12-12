@@ -111,10 +111,33 @@ const slides: GuideSlide[] = [
   },
   {
     title: '🚫 8 = Miss a Go',
-    content: 'Play an 8 and the next player misses their go. In a 2-player game it lets you go again immediately!',
+    content: 'Play an 8 and the next player misses their go, unless they play an 8 of their own to pass it on. Tap MISS GO if you have none.',
     visual: (
       <div className="flex items-center justify-center gap-5 py-2">
-        <MiniCard rank={Rank.Eight} suit={Suit.Clubs} playable label="🚫 Miss a Go" />
+        <MiniCard rank={Rank.Eight} suit={Suit.Clubs} label="🚫 Miss a Go" />
+        <span className="text-2xl">→</span>
+        <MiniCard rank={Rank.Eight} suit={Suit.Hearts} playable label="Pass it on!" />
+      </div>
+    ),
+  },
+  {
+    title: '🅰️ Ace = Change Suit',
+    content: 'An Ace goes on any card (not on an attack). Then you name the suit the next player has to follow.',
+    visual: (
+      <div className="flex items-center justify-center gap-5 py-2">
+        <MiniCard rank={Rank.Nine} suit={Suit.Clubs} label="Top Card" />
+        <span className="text-2xl">→</span>
+        <MiniCard rank={Rank.Ace} suit={Suit.Hearts} playable label="Now ♦!" />
+      </div>
+    ),
+  },
+  {
+    title: '➕ Doubles & 📣 Last Card',
+    content: 'Got more of the same rank? Play them in the same go, then tap DONE. Two 2s = +4! Before you go down to one card, tap 📣 Last card — forget and you pick up 2.',
+    visual: (
+      <div className="flex items-center justify-center gap-3 py-2">
+        <MiniCard rank={Rank.Two} suit={Suit.Hearts} playable label="+2" />
+        <MiniCard rank={Rank.Two} suit={Suit.Clubs} playable label="+4!" />
       </div>
     ),
   },

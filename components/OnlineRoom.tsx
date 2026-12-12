@@ -25,6 +25,7 @@ const OnlineRoom: React.FC<OnlineRoomProps> = ({ roomCode, nickname, theme, onLe
     sendStart,
     sendPlay,
     sendDraw,
+    sendCall,
     sendSuit,
     sendSwap,
     sendReact,
@@ -55,6 +56,7 @@ const OnlineRoom: React.FC<OnlineRoomProps> = ({ roomCode, nickname, theme, onLe
       clockOffsetMs={clockOffsetMs}
       onPlay={sendPlay}
       onDraw={sendDraw}
+      onCallLastCard={sendCall}
       onChooseSuit={sendSuit}
       onSwap={sendSwap}
       onReact={sendReact}

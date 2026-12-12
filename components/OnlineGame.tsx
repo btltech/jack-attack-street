@@ -1,7 +1,8 @@
 // components/OnlineGame.tsx - Live multiplayer table with iconic cards, themes, reactions, scoreboard & last-card alarm
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Card, Suit, Rank, Difficulty } from '../core/types';
-import { isValidMove, sortHand } from '../core/game';
+import { isPlayable, sortHand, type PlayContext } from '../core/game';
+import { deckLabel, deckAriaLabel, turnBanner, deckUrgent, refusalMessage, canCallLastCard } from '../core/moveHints';
 import type { CardTheme } from '../core/themes';
 import type { View } from '../core/roomEngine';
 import type { OnlineReaction } from '../core/online';
@@ -28,6 +29,7 @@ interface OnlineGameProps {
   clockOffsetMs: number;
   onPlay: (cardId: string) => void;
   onDraw: () => void;
+  onCallLastCard: () => void;
   onChooseSuit: (suit: Suit) => void;
   onSwap: (seat: number) => void;
   onReact: (emoji: string) => void;
@@ -48,6 +50,7 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
   clockOffsetMs,
   onPlay,
   onDraw,
+  onCallLastCard,
   onChooseSuit,
   onSwap,
   onReact,
@@ -100,6 +103,12 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
       setImpact({ id: Date.now(), title: '↩️ REVERSE!', tone: 'swap' });
     } else if (game.lastAction.includes('Queen!')) {
       setImpact({ id: Date.now(), title: '👑 COVER THE QUEEN!', subtitle: 'Cover it, or pick up one', tone: 'swap' });
+    } else if (game.lastAction.includes('forgot to call')) {
+      setImpact({ id: Date.now(), title: '📣 FORGOT LAST CARD!', subtitle: 'Pick up 2', tone: 'danger' });
+    } else if (game.lastAction.includes('changed the suit')) {
+      setImpact({ id: Date.now(), title: `🅰️ SUIT IS NOW ${game.chosenSuit ?? ''}`, tone: 'swap' });
+    } else if (game.pendingSkip) {
+      setImpact({ id: Date.now(), title: '🚫 MISS A GO!', subtitle: 'Play an 8 to pass it on', tone: 'attack' });
     }
   }, [game?.lastAction, game?.pendingPickup]);
 
@@ -124,6 +133,17 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
   if (!game) return null;
 
   const topCard = game.top;
+  const ctx: PlayContext = {
+    top: topCard,
+    pendingPickup: game.pendingPickup,
+    chosenSuit: game.chosenSuit,
+    coverRequired: game.coverRequired,
+    pendingSkip: game.pendingSkip,
+    chain: game.chain,
+    handSize: game.hand.length,
+  };
+  const urgent = isMyTurn && deckUrgent(ctx);
+  const showLastCall = isMyTurn && !game.pendingSuitChoice && canCallLastCard(game.hand.length, game.calledLastCard);
   const activeSeat = view.seats[game.current];
   const anyLastCard = view.seats.some((s) => s.handCount === 1);
 
@@ -142,21 +162,8 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
 
   const handleCardClick = (card: Card) => {
     if (!isMyTurn || game.pendingSuitChoice || game.pendingSwap) return;
-    const valid = isValidMove(card, topCard, game.pendingPickup, game.chosenSuit, undefined, game.coverRequired);
-    if (!valid) {
-      if (mustPickup) {
-        const isBlackJackTop = topCard.rank === Rank.Jack && (topCard.suit === Suit.Spades || topCard.suit === Suit.Clubs);
-        setLocalError(isBlackJackTop ? '🛡️ Stack a Black Jack (J♠/J♣), cancel with a Red Jack (J♥/J♦), or Pick Up!' : `🛡️ Defend with a ${topCard.rank} or Pick Up!`);
-      } else {
-        const activeSuit = game.chosenSuit ?? topCard.suit;
-        setLocalError(
-          game.coverRequired
-            ? `👑 Cover your Queen with a ${activeSuit} card (or a Queen) — or tap the deck to pick up one.`
-            : game.chosenSuit
-              ? `🚫 Match the Wild suit (${activeSuit})!`
-              : `🚫 Match ${activeSuit} or ${topCard.rank}!`
-        );
-      }
+    if (!isPlayable(card, ctx)) {
+      setLocalError(refusalMessage(card, ctx));
       window.setTimeout(() => setLocalError(null), 2200);
       return;
     }
@@ -371,15 +378,15 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
             <button
               onClick={handleDrawClick}
               disabled={!isMyTurn}
-              aria-label={mustPickup ? `Pick up ${game.pendingPickup} penalty cards` : `Draw a card (${game.deckCount} left)`}
+              aria-label={deckAriaLabel(ctx, game.deckCount)}
               style={cardBackStyle}
               className={`w-28 h-40 sm:w-36 sm:h-52 lg:w-40 lg:h-56 rounded-[14px] flex items-center justify-center transition-all transform ${
-                mustPickup ? 'ring-4 ring-red-400 animate-pulse scale-105' : 'hover:-translate-y-2'
+                urgent ? 'ring-4 ring-red-400 animate-pulse scale-105' : isMyTurn && game.chain ? 'ring-4 ring-emerald-400 scale-105' : 'hover:-translate-y-2'
               } ${!isMyTurn ? 'opacity-80 cursor-default' : 'cursor-pointer'}`}
             >
               <div className="plaque px-3.5 py-1.5 rounded-md">
                 <span className="sign-text text-lg sm:text-xl text-amber-100 tracking-widest">
-                  {mustPickup ? `+${game.pendingPickup}` : 'DRAW'}
+                  {isMyTurn ? deckLabel(ctx) : 'DRAW'}
                 </span>
               </div>
             </button>
@@ -471,14 +478,14 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
         <div className="flex gap-2 items-center mb-2.5 z-50 flex-wrap justify-center px-2">
           <div className={`sign-text px-5 py-2 rounded-lg text-xs md:text-sm transition-all flex items-center gap-2 ${
             isMyTurn
-              ? mustPickup
+              ? urgent
                 ? 'plaque text-red-100 scale-105 animate-bounce'
                 : 'plaque-active'
               : 'plaque text-stone-400'
           }`}>
             <span>
               {isMyTurn
-                ? (mustPickup ? 'DEFEND OR DRAW!' : 'YOUR TURN!')
+                ? turnBanner(ctx)
                 : `⏳ ${activeSeat?.name || 'Opponent'}'s turn`}
             </span>
             {secondsLeft > 0 && (
@@ -487,6 +494,18 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
               </span>
             )}
           </div>
+
+          {showLastCall && (
+            <button
+              onClick={() => { playClickSound(); onCallLastCard(); }}
+              className="sign-text bg-red-600 hover:bg-red-500 text-white px-3.5 py-2 rounded-lg text-xs sm:text-sm border-b-4 border-red-800 animate-pulse"
+            >
+              📣 LAST CARD!
+            </button>
+          )}
+          {isMyTurn && game.calledLastCard && (
+            <span className="plaque text-emerald-200 font-bold px-3 py-2 rounded-lg text-xs sm:text-sm">📣 Called</span>
+          )}
 
           <button
             onClick={() => { playClickSound(); setSortedView(s => !s); }}
@@ -512,9 +531,8 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
 
         <div className={`flex flex-wrap justify-center ${hand.length > 9 ? '-space-x-7 md:-space-x-9' : '-space-x-4 md:-space-x-6'} px-4 w-full max-w-5xl pb-4 min-h-[145px] items-end`}>
           {hand.map((card, i) => {
-            const canStack = mustPickup && isValidMove(card, topCard, game.pendingPickup, game.chosenSuit, undefined, game.coverRequired);
-            const normalPlay = !mustPickup && isMyTurn && isValidMove(card, topCard, 0, game.chosenSuit, undefined, game.coverRequired);
-            const playable = canStack || normalPlay;
+            const playable = isMyTurn && !game.pendingSuitChoice && isPlayable(card, ctx);
+            const canStack = playable && mustPickup;
             const center = (hand.length - 1) / 2;
             const offset = i - center;
             const arcLift = Math.max(0, 12 - Math.abs(offset) * 2.5);
@@ -526,7 +544,7 @@ const OnlineGame: React.FC<OnlineGameProps> = ({
                 theme={theme}
                 playable={playable}
                 canStack={canStack}
-                dimmed={mustPickup && !playable}
+                dimmed={(urgent || (isMyTurn && !!game.chain)) && !playable}
                 onClick={() => handleCardClick(card)}
                 style={{
                   marginBottom: `${(playable ? 22 : 0) + arcLift}px`,

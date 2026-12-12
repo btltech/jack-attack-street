@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { Card, GameState } from '../core/types';
-import { isValidMove, type GameRuleFlags } from '../core/game';
+import { canPlay, type GameRuleFlags } from '../core/game';
 
 interface HandHintsProps {
     gameState: GameState;
@@ -26,14 +26,19 @@ const getCardSuggestions = (gameState: GameState, rules?: GameRuleFlags): CardSu
     const mustDefend = gameState.pendingPickup > 0;
 
     player.hand.forEach(card => {
-        const isValid = isValidMove(card, topCard, gameState.pendingPickup, gameState.chosenSuit, rules, gameState.coverRequired);
-        if (!isValid) return;
+        if (!canPlay(gameState, card, rules)) return;
 
         let priority = 0;
         let reason = '';
 
+        if (gameState.chain) {
+            priority = 80;
+            reason = gameState.chain.suit ? `➕ 7 run: add more ${gameState.chain.suit}` : '➕ Add it in the same go';
+        } else if (gameState.pendingSkip) {
+            priority = 90;
+            reason = '🚫 Pass the miss-a-go on!';
         // Defense against attack
-        if (mustDefend) {
+        } else if (mustDefend) {
             if (card.rank === '2') {
                 priority = 90;
                 reason = '🛡️ Defend with 2 - pass attack!';
@@ -66,6 +71,12 @@ const getCardSuggestions = (gameState: GameState, rules?: GameRuleFlags): CardSu
                     priority = 10;
                     reason = '👑 Dump it, then pick up one: your hand won\'t grow';
                 }
+            }
+
+            // An Ace goes on anything, so keep it for when nothing else fits
+            else if (card.rank === 'A' && rules?.enableAceSuit !== false) {
+                priority = 5;
+                reason = '🅰️ Ace: change the suit (best saved for later)';
             }
 
             // King reverses the direction of play
@@ -111,6 +122,20 @@ const HandHints: React.FC<HandHintsProps> = ({ gameState, enabled, rules, powerU
     const positionClasses = `fixed top-[4.25rem] right-4 ${phonePosition} max-md:left-1/2 max-md:right-auto max-md:-translate-x-1/2 max-md:w-max z-40 max-w-[260px] text-center shadow-lg pointer-events-none`;
 
     if (!bestSuggestion) {
+        if (gameState.chain) {
+            return (
+                <div className={`${positionClasses} plaque text-amber-100 px-4 py-2 rounded-lg font-bold text-xs md:text-sm`}>
+                    💡 Nothing more to add - tap DONE
+                </div>
+            );
+        }
+        if (gameState.pendingSkip) {
+            return (
+                <div className={`${positionClasses} plaque text-red-100 px-4 py-2 rounded-lg font-bold text-xs md:text-sm`}>
+                    💡 No 8 - tap the deck to miss your go
+                </div>
+            );
+        }
         if (gameState.pendingPickup > 0) {
             return (
                 <div className={`${positionClasses} plaque text-red-100 px-4 py-2 rounded-lg font-bold text-xs md:text-sm animate-pulse`}>

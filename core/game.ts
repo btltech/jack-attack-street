@@ -1,5 +1,5 @@
 // core/game.ts
-import { Card, Suit, Rank, Player, GameState, Difficulty, GameMode } from './types';
+import { Card, Suit, Rank, Player, GameState, Difficulty, GameMode, PlayChain } from './types';
 
 // --- HELPER FUNCTIONS ---
 
@@ -89,6 +89,20 @@ const isTwo = (card: Card): boolean => {
   return card.rank === Rank.Two;
 };
 
+/** Whether a card has a power under these rules (no rules = the standard rules). */
+export const isPowerCard = (card: Card, rules?: GameRuleFlags): boolean => {
+  switch (card.rank) {
+    case Rank.Two: return rules?.enableAttack2 !== false;
+    case Rank.Seven: return rules?.sevenRun === true;
+    case Rank.Eight: return rules?.enableSkip !== false;
+    case Rank.Jack: return rules?.enableBlackJack !== false;
+    case Rank.Queen: return rules?.enableQueenCover !== false;
+    case Rank.King: return rules?.enableReverse !== false;
+    case Rank.Ace: return rules?.enableAceSuit !== false;
+    default: return false;
+  }
+};
+
 // --- TURN MANAGEMENT ---
 
 const advanceTurn = (state: GameState, steps: number = 1) => {
@@ -98,11 +112,11 @@ const advanceTurn = (state: GameState, steps: number = 1) => {
   state.currentPlayerIndex = nextIndex;
 };
 
-// Passes the turn on, unless Double Time keeps it. An attack, or a skip with 3+ players, has to
-// land on an opponent first, so the extra turn then waits for the holder's next go.
+// Passes the turn on, unless Double Time keeps it. An attack or a skip has to land on an
+// opponent first, so the extra turn then waits for the holder's next go.
 const passTurn = (state: GameState, steps: number = 1) => {
   const mover = state.players[state.currentPlayerIndex];
-  if (state.extraTurnFor === mover.id && steps === 1 && state.pendingPickup === 0) {
+  if (state.extraTurnFor === mover.id && steps === 1 && state.pendingPickup === 0 && !state.pendingSkip) {
     state.extraTurnFor = null;
     state.lastAction += ' ⏩ Double Time: go again!';
     return;
@@ -156,7 +170,13 @@ export const createNewGame = (
     });
   }
 
-  const startCard = deck.pop();
+  // As in the street game, a power card turned up to start goes back under the deck and the next
+  // card is turned instead, until a plain card shows.
+  let startCard = deck.pop();
+  for (let tries = 0; startCard && isPowerCard(startCard) && tries < deck.length; tries++) {
+    deck.unshift(startCard);
+    startCard = deck.pop();
+  }
   if (!startCard) throw new Error("Deck error");
 
   const discardPile = [startCard];
@@ -197,14 +217,21 @@ export const createNewGame = (
 export interface GameRuleFlags {
   enableAttack2?: boolean;     // 2s make the next player pick up 2
   enableBlackJack?: boolean;   // Black Jacks make the next player pick up 5
-  enableSkip?: boolean;        // 8s: the next player misses a go
+  enableSkip?: boolean;        // 8s: the next player plays an 8 or misses a go
   enableReverse?: boolean;     // Kings reverse the direction of play
   enableQueenCover?: boolean;  // Queens must be covered by the player who played them
   enableStacking?: boolean;    // Attack cards can be answered
+  enableAceSuit?: boolean;     // Aces go on anything and name the next suit
+  multiPlay?: boolean;         // Play more cards of the same rank in the same go
+  lastCardCall?: boolean;      // Going down to one card without calling "Last card!" costs 2
+  noPowerFinish?: boolean;     // Your last card can't be a power card (off unless chosen)
+  sevenRun?: boolean;          // A 7 lets you also play the rest of its suit (off unless chosen)
   /** How a Queen is covered: a card of the Queen's suit (default) or any card. */
   queenCover?: 'suit' | 'any';
   /** What answers a 2: another 2 (default), or another 2 or a Black / Red Jack. */
   twoDefence?: 'two' | 'jack';
+  /** What a Red Jack cancels: the whole pick-up (default), or one Black Jack (5 cards). */
+  redJack?: 'all' | 'one';
 }
 
 // True when `top` is a 2 and a Jack may answer it (the "2 or a Jack" version).
@@ -223,8 +250,8 @@ export const isValidMove = (
     if (rules?.enableStacking === false) {
       return false;
     }
-    // Facing a Black Jack: only another Black Jack (stack) or a Red Jack (cancel).
-    if (isBlackJack(topDiscard)) {
+    // Facing a Jack attack: only another Black Jack (stack) or a Red Jack (cancel).
+    if (topDiscard.rank === Rank.Jack) {
       return isBlackJack(card) || isRedJack(card);
     }
     // Facing a 2: another 2, or (in the "2 or a Jack" version) any Jack.
@@ -233,6 +260,10 @@ export const isValidMove = (
     }
     return card.rank === topDiscard.rank;
   }
+  // An Ace goes on anything (and covers a Queen).
+  if (card.rank === Rank.Ace && rules?.enableAceSuit !== false) {
+    return true;
+  }
   // A Queen the player must cover: in the "any card" version anything goes.
   if (coverRequired && rules?.queenCover === 'any') {
     return true;
@@ -240,6 +271,39 @@ export const isValidMove = (
   const activeSuit = chosenSuit ?? topDiscard.suit;
   return card.suit === activeSuit || card.rank === topDiscard.rank;
 };
+
+/** What decides whether a card can be played now. Both the game state and the online view supply it. */
+export interface PlayContext {
+  top: Card;
+  pendingPickup: number;
+  chosenSuit: Suit | null;
+  coverRequired: boolean;
+  pendingSkip?: boolean;
+  chain?: PlayChain | null;
+  handSize?: number;            // cards in the mover's hand, for "can't finish on a power card"
+  wildStep?: 'discard' | 'play' | null;
+}
+
+export const isPlayable = (card: Card, ctx: PlayContext, rules?: GameRuleFlags): boolean => {
+  if (rules?.noPowerFinish && ctx.handSize === 1 && isPowerCard(card, rules)) return false;
+  if (ctx.wildStep === 'play') return true;
+  if (ctx.chain) {
+    return ctx.chain.suit ? card.suit === ctx.chain.suit : card.rank === ctx.chain.rank;
+  }
+  if (ctx.pendingSkip) return card.rank === Rank.Eight;
+  return isValidMove(card, ctx.top, ctx.pendingPickup, ctx.chosenSuit, rules, ctx.coverRequired);
+};
+
+export const playContext = (state: GameState): PlayContext => ({
+  top: state.discardPile[state.discardPile.length - 1],
+  pendingPickup: state.pendingPickup,
+  chosenSuit: state.chosenSuit,
+  coverRequired: state.coverRequired,
+  pendingSkip: state.pendingSkip,
+  chain: state.chain,
+  handSize: state.players[state.currentPlayerIndex]?.hand.length,
+  wildStep: state.wildStep,
+});
 
 const cloneState = (state: GameState): GameState => {
   return {
@@ -255,8 +319,138 @@ const dropUndo = (state: GameState): void => {
   state.previousState = null;
 };
 
+const shownName = (player: Player): string => (player.name === 'You' ? 'You' : player.name);
+
+// Draws up to `count` cards for `player`, reshuffling the discards (all but the top card) when the
+// deck runs out. Returns how many were drawn.
+const drawInto = (state: GameState, player: Player, count: number): number => {
+  let drawn = 0;
+  for (let i = 0; i < count; i++) {
+    if (state.deck.length === 0) {
+      if (state.discardPile.length <= 1) break; // no cards left anywhere
+      const topCard = state.discardPile.pop()!;
+      state.deck = shuffleDeck(state.discardPile);
+      state.discardPile = [topCard];
+    }
+    const newCard = state.deck.pop();
+    if (newCard) {
+      player.hand.push(newCard);
+      drawn++;
+    }
+  }
+  if (!player.isBot) player.hand = sortHand(player.hand);
+  return drawn;
+};
+
+/** "Last card!": call it before you play down to one card, or pick up 2 at the end of your go. */
+export const callLastCard = (currentState: GameState): GameState | null => {
+  const player = currentState.players[currentState.currentPlayerIndex];
+  if (currentState.winnerId || currentState.lastCardCall === player.id) return null;
+  return { ...currentState, lastCardCall: player.id, lastAction: `📣 ${shownName(player)}: Last card!` };
+};
+
+// Bots call "Last card!" for themselves. Easy bots forget now and then.
+const botCalls = (state: GameState): boolean =>
+  !(state.difficulty === Difficulty.Easy && Math.random() < 0.25);
+
+// Ends the mover's go after a play: going down to one card without calling "Last card!" costs 2 cards.
+const endTurn = (state: GameState, rules?: GameRuleFlags) => {
+  const mover = state.players[state.currentPlayerIndex];
+  if (rules?.lastCardCall !== false && mover.hand.length === 1) {
+    const called = state.lastCardCall === mover.id || (mover.isBot && botCalls(state));
+    if (called) {
+      if (mover.isBot) state.lastAction += ` 📣 ${mover.name}: Last card!`;
+    } else {
+      const n = drawInto(state, mover, 2);
+      state.lastAction += mover.name === 'You'
+        ? ` 📣 You forgot to call Last card: pick up ${n}!`
+        : ` 📣 ${mover.name} forgot to call Last card: picks up ${n}!`;
+    }
+  }
+  state.lastCardCall = null;
+  passTurn(state);
+};
+
+// The immediate effect of one card: pick-ups, a Red Jack's cancel, a King's reverse.
+// Returns the line shown on the table.
+const applyPower = (state: GameState, card: Card, prevTop: Card | undefined, player: Player, rules?: GameRuleFlags): string => {
+  const facingJacks = state.pendingPickup > 0 && !!prevTop
+    && (prevTop.rank === Rank.Jack || jackAnswersTwo(prevTop, rules));
+  if (isTwo(card) && rules?.enableAttack2 !== false) {
+    state.pendingPickup += 2;
+    return state.pendingPickup > 2 ? `💥 +2! Pick up ${state.pendingPickup}!` : '💥 +2 Cards Attack!';
+  }
+  if (isBlackJack(card) && rules?.enableBlackJack !== false) {
+    state.pendingPickup += 5;
+    return state.pendingPickup > 5 ? `🔥 Black Jack! Pick up ${state.pendingPickup}!` : '🔥 +5 Cards MEGA Attack!';
+  }
+  if (isRedJack(card) && facingJacks) {
+    state.pendingPickup = rules?.redJack === 'one' ? Math.max(0, state.pendingPickup - 5) : 0;
+    return state.pendingPickup > 0
+      ? `🛡️ RED JACK! ${shownName(player)} cancelled 5 — still ${state.pendingPickup} to pick up!`
+      : `🛡️ RED JACK! ${shownName(player)} canceled the Black Jack!`;
+  }
+  if (card.rank === Rank.King && rules?.enableReverse !== false) {
+    if (state.players.length > 2) {
+      state.direction = (state.direction * -1) as 1 | -1;
+      return '↩️ Reverse!';
+    }
+    return '↩️ Reverse! (2 players: go again)';
+  }
+  return `${shownName(player)} played ${card.rank}${card.suit}`;
+};
+
+// Whether the player may keep playing after `card`: more of the same rank, or the rest of a 7's suit.
+const nextChain = (current: PlayChain | null | undefined, card: Card, hand: Card[], rules?: GameRuleFlags): PlayChain | null => {
+  if (hand.length === 0) return null;
+  // Your last card can't be a power card: then there's nothing left you could add.
+  if (rules?.noPowerFinish && hand.length === 1 && isPowerCard(hand[0], rules)) return null;
+  if (current?.suit) return hand.some(c => c.suit === current.suit) ? current : null;
+  if (!current && rules?.sevenRun && card.rank === Rank.Seven && hand.some(c => c.suit === card.suit)) {
+    return { suit: card.suit };
+  }
+  if (rules?.multiPlay === false) return null;
+  if (card.rank === Rank.Queen && rules?.enableQueenCover !== false) return null; // another Queen already covers her
+  return hand.some(c => c.rank === card.rank) ? { rank: card.rank } : null;
+};
+
+// The player has finished playing cards: the top card decides what happens next.
+const finishPlay = (state: GameState, rules?: GameRuleFlags) => {
+  const player = state.players[state.currentPlayerIndex];
+  const top = state.discardPile[state.discardPile.length - 1];
+  // In a 7 run only the last card's power counts.
+  if (state.chain?.suit) {
+    state.lastAction = applyPower(state, top, state.discardPile[state.discardPile.length - 2], player, rules);
+  }
+  state.chain = null;
+
+  if (top.rank === Rank.Queen && rules?.enableQueenCover !== false) {
+    // QUEEN = must be covered: the same player plays again, or picks up one card.
+    state.coverRequired = true;
+    state.lastAction = rules?.queenCover === 'any'
+      ? '👑 Queen! Cover it with any card, or pick up one.'
+      : `👑 Queen! Cover it with a ${top.suit} (or a Queen), or pick up one.`;
+    return;
+  }
+  if (top.rank === Rank.Ace && rules?.enableAceSuit !== false) {
+    // ACE = name the next suit. The go ends once the suit is chosen.
+    state.pendingSuitChoice = true;
+    state.lastAction = `🅰️ Ace! ${shownName(player)} ${player.name === 'You' ? 'choose' : 'chooses'} a suit…`;
+    return;
+  }
+  if (top.rank === Rank.King && rules?.enableReverse !== false && state.players.length === 2) {
+    return; // with two players a reverse hands the turn straight back
+  }
+  if (top.rank === Rank.Eight && rules?.enableSkip !== false) {
+    // 8 = the next player plays an 8 (passing it on) or misses their go.
+    state.pendingSkip = true;
+    state.lastAction = '🚫 Miss a go! Next player: play an 8 or miss your turn.';
+  }
+  endTurn(state, rules);
+};
+
 export const playCard = (currentState: GameState, cardId: string, rules?: GameRuleFlags): GameState => {
-  if (currentState.winnerId) return currentState;
+  if (currentState.winnerId || currentState.pendingSuitChoice) return currentState;
 
   const state = cloneState(currentState);
   const player = state.players[state.currentPlayerIndex];
@@ -266,122 +460,76 @@ export const playCard = (currentState: GameState, cardId: string, rules?: GameRu
 
   const card = player.hand[cardIndex];
   const prevTop = state.discardPile[state.discardPile.length - 1];
-  // A Red Jack cancels a Black Jack attack (and a 2 in the "2 or a Jack" version).
-  const wasFacingBlackJack = state.pendingPickup > 0 && prevTop
-    && (isBlackJack(prevTop) || jackAnswersTwo(prevTop, rules));
 
   player.hand.splice(cardIndex, 1);
   state.discardPile.push(card);
 
-  // Clear previous wild suit / peek overlay once a new card is played.
-  // Playing any card also covers a Queen that was waiting for it.
+  // Playing any card covers a Queen, answers a skip, and clears a named suit or Wild Card.
   state.chosenSuit = null;
   state.coverRequired = false;
+  state.pendingSkip = false;
   state.wildStep = null;
   state.peekingCard = null;
   state.peekingPlayerId = null;
 
-  let actionText = `${player.name} played ${card.rank}${card.suit}`;
-
   // WIN CONDITION
   if (player.hand.length === 0) {
     state.winnerId = player.id;
+    state.chain = null;
     state.lastAction = player.name === 'You' ? 'You win! 🎉' : `${player.name} wins! 🎉`;
     dropUndo(state);
     return state;
   }
 
   // --- SPECIAL CARD EFFECTS ---
-  let stepsToAdvance = 1;
+  const inSevenRun = !!state.chain?.suit;
+  state.lastAction = inSevenRun
+    ? `7 run: ${shownName(player)} played ${card.rank}${card.suit}`
+    : applyPower(state, card, prevTop, player, rules);
 
-  if (isTwo(card) && rules?.enableAttack2 !== false) {
-    state.pendingPickup += 2;
-    actionText = "💥 +2 Cards Attack!";
-  } else if (isBlackJack(card) && rules?.enableBlackJack !== false) {
-    state.pendingPickup += 5;
-    actionText = "🔥 +5 Cards MEGA Attack!";
-  } else if (isRedJack(card) && wasFacingBlackJack) {
-    state.pendingPickup = 0;
-    actionText = `🛡️ RED JACK! ${player.name} canceled the Black Jack!`;
-  } else if (card.rank === Rank.Eight && rules?.enableSkip !== false) {
-    actionText = "🚫 SKIP!";
-    if (state.players.length === 2) {
-      stepsToAdvance = 0;
-    } else {
-      stepsToAdvance = 2;
-    }
-  } else if (card.rank === Rank.King && rules?.enableReverse !== false) {
-    // KING = REVERSE the direction of play
-    actionText = "↩️ Reverse!";
-    if (state.players.length === 2) {
-      // With two players, reversing hands the turn straight back.
-      stepsToAdvance = 0;
-    } else {
-      state.direction *= -1;
-    }
-  } else if (card.rank === Rank.Queen && rules?.enableQueenCover !== false) {
-    // QUEEN = must be covered: the same player plays again, or picks up one card.
-    state.coverRequired = true;
-    actionText = rules?.queenCover === 'any'
-      ? "👑 Queen! Cover it with any card, or pick up one."
-      : `👑 Queen! Cover it with a ${card.suit} (or a Queen), or pick up one.`;
-    stepsToAdvance = 0;
+  const chain = nextChain(state.chain, card, player.hand, rules);
+  if (chain) {
+    state.chain = chain; // same player carries on, or taps Done
+  } else {
+    finishPlay(state, rules);
   }
 
-  state.lastAction = actionText;
-
-  if (stepsToAdvance > 0) {
-    passTurn(state, stepsToAdvance);
-  }
-  // A move can only be undone while it is still the same player's go (after a Queen, King or 8).
+  // A move can only be undone while it is still the same player's go.
   if (state.currentPlayerIndex !== currentState.currentPlayerIndex) dropUndo(state);
 
   return state;
 };
 
-export const drawCard = (currentState: GameState): GameState => {
-  if (currentState.winnerId) return currentState;
+/**
+ * The deck button. Normally: draw a card (or the whole pick-up) and end your go. While you are adding
+ * more cards it means Done; facing an 8 with none to play it means you miss your go.
+ */
+export const drawCard = (currentState: GameState, rules?: GameRuleFlags): GameState => {
+  if (currentState.winnerId || currentState.pendingSuitChoice) return currentState;
 
   const state = cloneState(currentState);
   const player = state.players[state.currentPlayerIndex];
 
-  // If there's a penalty (pendingPickup > 0), they draw that many.
-  // Otherwise, they draw 1 normal card.
+  if (state.chain) {
+    finishPlay(state, rules);
+    if (state.currentPlayerIndex !== currentState.currentPlayerIndex) dropUndo(state);
+    return state;
+  }
+
+  if (state.pendingSkip) {
+    state.pendingSkip = false;
+    state.lastCardCall = null;
+    state.lastAction = `🚫 ${shownName(player)} ${player.name === 'You' ? 'miss' : 'misses'} a go`;
+    passTurn(state);
+    dropUndo(state);
+    return state;
+  }
+
+  // If there's a penalty (pendingPickup > 0), they draw that many. Otherwise, they draw 1 card.
   const countToDraw = state.pendingPickup > 0 ? state.pendingPickup : 1;
   const wasCoveringQueen = state.coverRequired;
-  let actuallyDrawn = 0;
+  const actuallyDrawn = drawInto(state, player, countToDraw);
 
-  for (let i = 0; i < countToDraw; i++) {
-    // 1. Refill deck from discard if empty
-    if (state.deck.length === 0) {
-      if (state.discardPile.length > 1) {
-        // Keep topCard
-        const topCard = state.discardPile.pop()!;
-        // The rest becomes the new deck
-        const newDeck = state.discardPile;
-        // Reset discard pile
-        state.discardPile = [topCard];
-        // Shuffle new deck
-        state.deck = shuffleDeck(newDeck);
-      } else {
-        // No cards left to draw anywhere
-        break;
-      }
-    }
-
-    // 2. Draw card
-    const newCard = state.deck.pop();
-    if (newCard) {
-      player.hand.push(newCard);
-      actuallyDrawn++;
-    }
-  }
-
-  if (!player.isBot) {
-    player.hand = sortHand(player.hand);
-  }
-
-  // 3. Update Status
   if (state.pendingPickup > 0) {
     state.lastAction = `${player.name} had to pick up ${actuallyDrawn}! 😅`;
   } else if (wasCoveringQueen) {
@@ -390,10 +538,11 @@ export const drawCard = (currentState: GameState): GameState => {
     state.lastAction = `${player.name} drew a card`;
   }
 
-  // 4. Clear penalty and advance turn
+  // Clear penalty and advance turn
   state.pendingPickup = 0;
   state.coverRequired = false;
   state.wildStep = null;
+  state.lastCardCall = null;
   passTurn(state);
   dropUndo(state); // drawing shows you a new card and ends your go: never undoable
 
@@ -404,14 +553,13 @@ export const drawCard = (currentState: GameState): GameState => {
 
 export const getBotDecision = (state: GameState, rules?: GameRuleFlags): { action: 'play' | 'draw', cardId?: string } => {
   const bot = state.players[state.currentPlayerIndex];
-  const topCard = state.discardPile[state.discardPile.length - 1];
   const pending = state.pendingPickup;
   const difficulty = state.difficulty;
 
   // 1. Get all legal moves
-  const validMoves = bot.hand.filter(card => isValidMove(card, topCard, pending, state.chosenSuit, rules, state.coverRequired));
+  const validMoves = bot.hand.filter(card => canPlay(state, card, rules));
 
-  // If we can't play, we must draw
+  // If we can't play, we draw (or end the go / miss it)
   if (validMoves.length === 0) {
     return { action: 'draw' };
   }
@@ -419,7 +567,7 @@ export const getBotDecision = (state: GameState, rules?: GameRuleFlags): { actio
   // --- EASY MODE: Random play with occasional "mistakes" ---
   if (difficulty === Difficulty.Easy) {
     // 30% chance to just draw even if they could play (simulates mistakes)
-    if (pending === 0 && Math.random() < 0.3) {
+    if (pending === 0 && !state.chain && Math.random() < 0.3) {
       return { action: 'draw' };
     }
     // Pick a random valid card
@@ -427,27 +575,28 @@ export const getBotDecision = (state: GameState, rules?: GameRuleFlags): { actio
     return { action: 'play', cardId: validMoves[randomIndex].id };
   }
 
+  const suitCounts: Record<string, number> = {};
+  for (const card of bot.hand) {
+    suitCounts[card.suit] = (suitCounts[card.suit] || 0) + 1;
+  }
+  const isAttack = (c: Card) => isTwo(c) || isBlackJack(c);
+  // An Ace goes on anything, so it is kept for when nothing else fits.
+  const isAce = (c: Card) => c.rank === Rank.Ace && rules?.enableAceSuit !== false && !state.chain;
+
   // --- HARD MODE: Strategic play ---
   if (difficulty === Difficulty.Hard) {
-    // Count cards in human's hand
-    const humanPlayer = state.players.find(p => !p.isBot);
-    const humanHandSize = humanPlayer?.hand.length || 7;
-
-    // If human is close to winning (3 or fewer cards), prioritize attack cards
-    const shouldAttack = humanHandSize <= 3;
-
-    // Analyze hand
-    const suitCounts: Record<string, number> = {};
-    for (const card of bot.hand) {
-      suitCounts[card.suit] = (suitCounts[card.suit] || 0) + 1;
-    }
+    // Attacks land on the next player, so watch how close they are to winning.
+    const n = state.players.length;
+    const next = state.players[(((state.currentPlayerIndex + state.direction) % n) + n) % n];
+    const shouldAttack = next.hand.length <= 3;
 
     validMoves.sort((a, b) => {
-      const isAttackA = isTwo(a) || isBlackJack(a);
-      const isAttackB = isTwo(b) || isBlackJack(b);
+      if (isAce(a) !== isAce(b)) return isAce(a) ? 1 : -1;
+      const isAttackA = isAttack(a);
+      const isAttackB = isAttack(b);
 
       if (shouldAttack) {
-        // Prioritize attacks when human is winning
+        // Prioritize attacks when the next player is close to winning
         if (isAttackA && !isAttackB) return -1;
         if (!isAttackA && isAttackB) return 1;
       } else {
@@ -466,17 +615,11 @@ export const getBotDecision = (state: GameState, rules?: GameRuleFlags): { actio
   }
 
   // --- MEDIUM MODE (default): Balanced play ---
-  // Analyze Hand: Count how many of each suit we have.
-  const suitCounts: Record<string, number> = {};
-  for (const card of bot.hand) {
-    suitCounts[card.suit] = (suitCounts[card.suit] || 0) + 1;
-  }
-
-  // Score the moves to find the best one
   validMoves.sort((a, b) => {
+    if (isAce(a) !== isAce(b)) return isAce(a) ? 1 : -1;
     // Prioritize attack cards
-    const isAttackA = isTwo(a) || isBlackJack(a);
-    const isAttackB = isTwo(b) || isBlackJack(b);
+    const isAttackA = isAttack(a);
+    const isAttackB = isAttack(b);
     if (isAttackA && !isAttackB) return -1;
     if (!isAttackA && isAttackB) return 1;
 
@@ -489,24 +632,25 @@ export const getBotDecision = (state: GameState, rules?: GameRuleFlags): { actio
   return { action: 'play', cardId: validMoves[0].id };
 };
 
-export const performBotTurn = (currentState: GameState): GameState => {
+export const performBotTurn = (currentState: GameState, rules?: GameRuleFlags): GameState => {
   if (currentState.winnerId) return currentState;
-  const decision = getBotDecision(currentState);
+  if (currentState.pendingSuitChoice) return botChooseSuit(currentState, rules);
+  const decision = getBotDecision(currentState, rules);
 
   if (decision.action === 'play' && decision.cardId) {
-    return playCard(currentState, decision.cardId);
+    return playCard(currentState, decision.cardId, rules);
   } else {
-    return drawCard(currentState);
+    return drawCard(currentState, rules);
   }
+
 };
 
 // --- SHOP POWER-UPS ---
 // Each returns the new state, or null when it can't be used now (so the item isn't spent).
 
-/** Whether `card` may be played now, including a Wild Card's free play. */
+/** Whether `card` may be played now: the card rules plus extra cards, an 8 to answer, and a Wild Card's free play. */
 export const canPlay = (state: GameState, card: Card, rules?: GameRuleFlags): boolean =>
-  state.wildStep === 'play' ||
-  isValidMove(card, state.discardPile[state.discardPile.length - 1], state.pendingPickup, state.chosenSuit, rules, state.coverRequired);
+  isPlayable(card, playContext(state), rules);
 
 /** Double Time: take another turn after this one. */
 export const startDoubleTime = (currentState: GameState): GameState | null => {
@@ -519,9 +663,10 @@ export const startDoubleTime = (currentState: GameState): GameState | null => {
   return state;
 };
 
-/** Wild Card: throw away any card, then play any card. It can't be used to dodge an attack. */
+/** Wild Card: throw away any card, then play any card. It can't be used to dodge an attack or a skip. */
 export const startWildCard = (currentState: GameState): GameState | null => {
-  if (currentState.winnerId || currentState.wildStep || currentState.pendingPickup > 0) return null;
+  if (currentState.winnerId || currentState.wildStep || currentState.pendingPickup > 0
+    || currentState.pendingSkip || currentState.chain || currentState.pendingSuitChoice) return null;
   const state = cloneState(currentState);
   state.wildStep = 'discard';
   state.lastAction = '🃏 Wild Card! Pick any card to throw away.';
@@ -582,17 +727,18 @@ export const confuseOpponent = (currentState: GameState, rng: () => number = Mat
 
 // --- POWER-UP CARD ACTIONS ---
 
-// Queen: Choose the new suit
-export const chooseSuit = (currentState: GameState, suit: Suit): GameState => {
+// Ace: name the next suit, which ends the go
+export const chooseSuit = (currentState: GameState, suit: Suit, rules?: GameRuleFlags): GameState => {
   if (!currentState.pendingSuitChoice) return currentState;
 
   const state = cloneState(currentState);
+  const player = state.players[state.currentPlayerIndex];
   state.chosenSuit = suit;
   state.pendingSuitChoice = false;
-  state.lastAction = `👑 Changed suit to ${suit}!`;
+  state.lastAction = `🅰️ ${shownName(player)} changed the suit to ${suit}!`;
 
-  // Now advance turn
-  passTurn(state);
+  endTurn(state, rules);
+  if (state.currentPlayerIndex !== currentState.currentPlayerIndex) dropUndo(state);
 
   return state;
 };
@@ -645,8 +791,8 @@ export const triggerPassScreen = (currentState: GameState): GameState => {
   return state;
 };
 
-// Bot makes suit choice (for Queen)
-export const botChooseSuit = (currentState: GameState): GameState => {
+// Bot names a suit after its Ace
+export const botChooseSuit = (currentState: GameState, rules?: GameRuleFlags): GameState => {
   const bot = currentState.players[currentState.currentPlayerIndex];
 
   // Bot chooses the suit they have the most of
@@ -664,7 +810,7 @@ export const botChooseSuit = (currentState: GameState): GameState => {
     }
   }
 
-  return chooseSuit(currentState, bestSuit);
+  return chooseSuit(currentState, bestSuit, rules);
 };
 
 // Bot makes swap choice (for King)
