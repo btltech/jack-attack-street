@@ -310,6 +310,32 @@
           radial-gradient(circle at 50% 60%, rgba(244, 63, 94, 0.22), transparent 65%),
           linear-gradient(160deg, #2a0a14 0%, #14050a 100%);
       }
+      .stage-ludo {
+        background:
+          radial-gradient(circle at 50% 60%, rgba(139, 92, 246, 0.28), transparent 65%),
+          linear-gradient(160deg, #1e1048 0%, #0d0820 100%);
+      }
+      .mini-ludo {
+        width: 128px;
+        height: 128px;
+        border-radius: 14px;
+        background: #f8fafc;
+        display: grid;
+        grid-template-columns: 1fr 0.7fr 1fr;
+        grid-template-rows: 1fr 0.7fr 1fr;
+        gap: 4px;
+        padding: 5px;
+        box-shadow: 0 16px 30px rgba(0, 0, 0, 0.5);
+        transform: rotate(-6deg);
+        transition: transform 0.25s ease;
+      }
+      .game-card:hover .mini-ludo { transform: rotate(4deg) scale(1.04); }
+      .mini-ludo .yd { border-radius: 8px; display: grid; place-items: center; }
+      .mini-ludo .yd i { width: 15px; height: 15px; border-radius: 50%; background: #fff; box-shadow: inset 0 -3px 0 rgba(0,0,0,0.18); }
+      .mini-ludo .ctr {
+        background: conic-gradient(from 45deg, #16a34a 0 25%, #eab308 0 50%, #2563eb 0 75%, #e11d48 0);
+        border-radius: 3px;
+      }
       .stage-market {
         background: linear-gradient(100deg, #101a1788, transparent), url('/assets/market-counter.webp') center 57% / cover, #283321;
       }
@@ -623,6 +649,25 @@
               </div>
             </div>
           </a>
+          <a href="/ludo/" class="game-card">
+            <div class="card-stage stage-ludo" aria-hidden="true">
+              <span class="new-badge">NEW</span>
+              <div class="mini-ludo">
+                <div class="yd" style="background:#e11d48"><i></i></div><div></div><div class="yd" style="background:#16a34a"><i></i></div>
+                <div></div><div class="ctr"></div><div></div>
+                <div class="yd" style="background:#2563eb"><i></i></div><div></div><div class="yd" style="background:#eab308"><i></i></div>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="card-meta">2–4 Players · Classic Race Game</div>
+              <h2 class="card-title">Street Ludo</h2>
+              <p class="card-desc">Roll a 6 to get out, send rivals back to the start, and race all four tokens home. Take on smart bots or pass the phone round the table.</p>
+              <div class="card-footer">
+                <span class="card-cta">Play Street Ludo →</span>
+                <span class="card-tag">Solo · Pass &amp; Play</span>
+              </div>
+            </div>
+          </a>
           <a href="/market-margin/" class="game-card">
             <div class="card-stage stage-market" aria-hidden="true"></div>
             <div class="card-body">
@@ -645,6 +690,7 @@
         <div class="footer-links">
           <a href="/rules/">Jack Attack Rules</a>
           <a href="/ayo-rules/">Ayò Ọlọ́pọ́n Rules</a>
+          <a href="/ludo-rules/">Ludo Rules</a>
           <a href="/privacy/">Privacy</a>
           <a href="/terms/">Terms</a>
         </div>

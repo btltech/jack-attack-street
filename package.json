@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit -p .",
     "stats": "node scripts/analytics-report.mjs",
     "test:dice": "node scripts/dice-selftest.mjs",
+    "test:ludo": "node scripts/ludo-selftest.mjs",
     "test:rules": "node scripts/rules-selftest.mjs"
   },
   "dependencies": {
