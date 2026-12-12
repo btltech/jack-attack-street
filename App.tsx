@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { createNewGame, isValidMove, canPlay, startDoubleTime, startWildCard, wildDiscard, confuseOpponent, playCard, drawCard, getBotDecision, sortHand, chooseSuit, swapWith, clearPeek, botChooseSuit, botChooseSwap, confirmPassScreen, triggerPassScreen, saveStateForUndo, undoLastMove } from './core/game';
+import { createNewGame, isValidMove, canPlay, playContext, callLastCard, startDoubleTime, startWildCard, wildDiscard, confuseOpponent, playCard, drawCard, getBotDecision, sortHand, chooseSuit, swapWith, clearPeek, botChooseSuit, botChooseSwap, confirmPassScreen, triggerPassScreen, saveStateForUndo, undoLastMove } from './core/game';
 import { GameState, Card, Player, Suit, Rank, Difficulty, GameMode } from './core/types';
 import { playCardSound, playDrawSound, playShuffleSound, playAttackSound, playWinSound, playLoseSound, playClickSound, initAudio, cycleSoundMode, getSoundMode, playPowerUpSound, playCoinsSound, playEncourageSound } from './core/sounds';
 import type { SoundMode } from './core/sounds';
 import { getCommentary, getCommentaryForAction, Commentary, CommentaryType } from './core/commentary';
 import { PlayerStats, loadStats, saveStats, recordGame, migrateOldStats, getWinRate, formatDuration, getRank } from './core/stats';
 import SuitPicker from './components/SuitPicker';
+import { deckLabel, deckAriaLabel, turnBanner, deckUrgent, refusalMessage, canCallLastCard } from './core/moveHints';
 import SwapPicker from './components/SwapPicker';
 import PeekCard from './components/PeekCard';
 import CommentaryBubble from './components/CommentaryBubble';
@@ -304,12 +305,13 @@ const App: React.FC = () => {
   // --- BOT LOOP ---
   useEffect(() => {
     if (view !== 'playing' || !gameState || gameState.winnerId || flyingCard) return;
+    const loopRules = isDailySeedRun ? undefined : gameRules;
 
     // Handle bot's pending power-up choices
     if (gameState.pendingSuitChoice && gameState.players[gameState.currentPlayerIndex].isBot) {
       const timer = setTimeout(() => {
-        showCommentary('queen', getPlayerPosition(gameState.currentPlayerIndex, gameState.players.length) as 'top' | 'left' | 'right');
-        const newState = botChooseSuit(gameState);
+        const newState = botChooseSuit(gameState, loopRules);
+        setImpact({ id: Date.now(), title: `🅰️ SUIT IS NOW ${newState.chosenSuit ?? ''}`, subtitle: `${gameState.players[gameState.currentPlayerIndex].name} played an Ace`, tone: 'swap' });
         setGameState(newState);
       }, 700);
       return () => clearTimeout(timer);
@@ -366,7 +368,8 @@ const App: React.FC = () => {
               } else if (cardToPlay.rank === 'Q' && (!activeRules || activeRules.enableQueenCover)) {
                 setImpact({ id: Date.now(), title: `👑 ${currentPlayer.name}'s QUEEN!`, subtitle: 'They must cover it or pick up one', tone: 'swap' });
                 showCommentary('queen', botPosition);
-              } else if (isSkip) {
+              } else if (isSkip && nextState.pendingSkip) {
+                setImpact({ id: Date.now(), title: '🚫 MISS A GO!', subtitle: 'Play an 8 to pass it on', tone: 'attack' });
                 showCommentary('skip', botPosition);
               } else if (nextState.players[gameState.currentPlayerIndex]?.hand.length === 1) {
                 setImpact({ id: Date.now(), title: `⚠️ ${currentPlayer.name}: LAST CARD!`, tone: 'danger' });
@@ -382,6 +385,10 @@ const App: React.FC = () => {
             setGameState(nextState);
             checkWin(nextState);
           }
+        } else if (gameState.chain || gameState.pendingSkip) {
+          // Bot ends its go after adding cards, or misses its go: no card is drawn
+          if (gameState.pendingSkip) showCommentary('skip', botPosition);
+          setGameState(drawCard(gameState, activeRules));
         } else {
           // Bot draws
           showCommentary('draw', botPosition);
@@ -389,12 +396,12 @@ const App: React.FC = () => {
             const targetRect = botDiv.getBoundingClientRect();
             triggerDrawAnimation(targetRect, () => {
               playDrawSound();
-              const nextState = drawCard(gameState);
+              const nextState = drawCard(gameState, activeRules);
               setGameState(nextState);
             });
           } else {
             playDrawSound();
-            const nextState = drawCard(gameState);
+            const nextState = drawCard(gameState, activeRules);
             setGameState(nextState);
           }
         }
@@ -477,20 +484,24 @@ const App: React.FC = () => {
     const topCard = gameState.discardPile[gameState.discardPile.length - 1];
 
     if (powerUpId === 'block_attack') {
-      if (gameState.pendingPickup <= 0) {
-        setErrorMsg('🛡️ Use Shield when facing a +2 or +5 attack!');
+      if (gameState.pendingPickup <= 0 && !gameState.pendingSkip) {
+        setErrorMsg('🛡️ Use Shield when facing a +2, a +5 or a miss-a-go!');
         setTimeout(() => setErrorMsg(null), 2000);
         return;
       }
       if (!usePowerUp(powerUpId)) return;
       playPowerUpSound();
       setInventory(loadInventory());
-      apply({ ...gameState, pendingPickup: 0, lastAction: '🛡️ Shield blocked the attack!' });
+      apply({ ...gameState, pendingPickup: 0, pendingSkip: false, lastAction: '🛡️ Shield blocked the attack!' });
       setImpact({ id: Date.now(), title: '🛡️ ATTACK BLOCKED!', tone: 'shield' });
       return;
     }
 
     if (powerUpId === 'draw_best') {
+      if (gameState.chain || gameState.pendingSkip) {
+        refuse('🍀 Finish your go first');
+        return;
+      }
       const idx = gameState.deck.findIndex((c) => isValidMove(c, topCard, gameState.pendingPickup, gameState.chosenSuit, gameRules, gameState.coverRequired));
       if (idx === -1) {
         setErrorMsg('🍀 No matching card left in the deck!');
@@ -577,8 +588,20 @@ const App: React.FC = () => {
     if (!gameState) return;
     playClickSound();
     const prevIdx = gameState.currentPlayerIndex;
-    const newState = maybeTriggerPass(prevIdx, chooseSuit(gameState, suit));
-    setGameState(newState);
+    const next = chooseSuit(gameState, suit, isDailySeedRun ? undefined : gameRules);
+    setImpact(next.lastAction.includes('forgot to call')
+      ? { id: Date.now(), title: '📣 FORGOT LAST CARD!', subtitle: 'Pick up 2', tone: 'danger' }
+      : { id: Date.now(), title: `🅰️ SUIT IS NOW ${suit}`, tone: 'swap' });
+    setGameState(maybeTriggerPass(prevIdx, next));
+  };
+
+  const handleLastCardCall = () => {
+    if (!gameState) return;
+    const next = callLastCard(gameState);
+    if (!next) return;
+    playClickSound();
+    setImpact({ id: Date.now(), title: '📣 LAST CARD!', tone: 'danger' });
+    setGameState(next);
   };
 
   const handleSwapChoice = (targetPlayerId: string) => {
@@ -626,21 +649,6 @@ const App: React.FC = () => {
       return;
     }
 
-    if (mustPickup && !valid) {
-      const isBlackJackTop = topCard.rank === Rank.Jack && (topCard.suit === Suit.Spades || topCard.suit === Suit.Clubs);
-      setErrorMsg(
-        activeRules?.enableStacking === false
-          ? '🛡️ Stacking disabled in Custom Rules — Pick Up!'
-          : isBlackJackTop
-            ? `🛡️ Stack a Black Jack (J♠/J♣), cancel with a Red Jack (J♥/J♦), or Pick Up!`
-            : activeRules?.twoDefence === 'jack' && topCard.rank === Rank.Two
-              ? `🛡️ Defend with a 2 or a Jack (Red Jack cancels it), or Pick Up!`
-              : `🛡️ Defend with a ${topCard.rank} or Pick Up!`
-      );
-      setTimeout(() => setErrorMsg(null), 2500);
-      return;
-    }
-
     if (valid) {
       setErrorMsg(null);
       const rect = e.currentTarget.getBoundingClientRect();
@@ -681,6 +689,10 @@ const App: React.FC = () => {
             subtitle: activeRules?.queenCover === 'any' ? 'Play any card, or pick up one' : `Play a ${card.suit} (or a Queen), or pick up one`,
             tone: 'swap',
           });
+        } else if (card.rank === '8' && rawNext.pendingSkip) {
+          setImpact({ id: Date.now(), title: '🚫 MISS A GO!', subtitle: 'Next player: play an 8 or miss', tone: 'attack' });
+        } else if (rawNext.lastAction.includes('forgot to call')) {
+          setImpact({ id: Date.now(), title: '📣 FORGOT LAST CARD!', subtitle: 'Pick up 2', tone: 'danger' });
         } else if (rawNext.players[prevIdx]?.hand.length === 1 && !rawNext.winnerId) {
           setImpact({ id: Date.now(), title: '⚠️ LAST CARD!', subtitle: 'One more to win!', tone: 'danger' });
         }
@@ -690,15 +702,8 @@ const App: React.FC = () => {
         checkWin(newState);
       });
     } else {
-      const activeSuit = gameState.chosenSuit ?? topCard.suit;
-      setErrorMsg(
-        gameState.coverRequired
-          ? `👑 Cover your Queen with a ${activeSuit} card (or a Queen) — or tap the deck to pick up one.`
-          : gameState.chosenSuit
-            ? `🚫 Match the Wild suit (${activeSuit})!`
-            : `🚫 Oops! Match ${activeSuit} or ${topCard.rank}!`
-      );
-      setTimeout(() => setErrorMsg(null), 2000);
+      setErrorMsg(refusalMessage(card, playContext(gameState), activeRules));
+      setTimeout(() => setErrorMsg(null), mustPickup ? 2500 : 2000);
     }
   };
 
@@ -712,11 +717,28 @@ const App: React.FC = () => {
     }
 
     const prevIdx = gameState.currentPlayerIndex;
+    const activeRules = isDailySeedRun ? undefined : gameRules;
+    // Done after adding cards, or missing a go: nothing is drawn.
+    if (gameState.chain || gameState.pendingSkip) {
+      playClickSound();
+      setErrorMsg(null);
+      const done = drawCard(gameState, activeRules);
+      if (done.lastAction.includes('forgot to call')) {
+        setImpact({ id: Date.now(), title: '📣 FORGOT LAST CARD!', subtitle: 'Pick up 2', tone: 'danger' });
+      } else if (gameState.chain && done.pendingSkip) {
+        setImpact({ id: Date.now(), title: '🚫 MISS A GO!', subtitle: 'Next player: play an 8 or miss', tone: 'attack' });
+      } else if (gameState.chain && done.pendingPickup > 0) {
+        triggerShake();
+        setImpact({ id: Date.now(), title: `💥 +${done.pendingPickup} STACK!!`, tone: 'attack' });
+      }
+      setGameState(maybeTriggerPass(prevIdx, done));
+      return;
+    }
     const wasPenalty = gameState.pendingPickup > 0;
     const finishDraw = () => {
       cardsDrawnRef.current++;
       playDrawSound();
-      const newState = maybeTriggerPass(prevIdx, drawCard(gameState));
+      const newState = maybeTriggerPass(prevIdx, drawCard(gameState, activeRules));
       setGameState(newState);
       setErrorMsg(null);
       if (wasPenalty) {
@@ -1022,6 +1044,7 @@ const App: React.FC = () => {
                     <span className="bg-black/30 px-2.5 py-1 rounded-full border border-white/10">👑 <b>Q</b> Cover</span>
                     <span className="bg-black/30 px-2.5 py-1 rounded-full border border-white/10">↩️ <b>K</b> Reverse</span>
                     <span className="bg-black/30 px-2.5 py-1 rounded-full border border-white/10">🚫 <b>8</b> Miss a go</span>
+                    <span className="bg-black/30 px-2.5 py-1 rounded-full border border-white/10">🅰️ <b>A</b> Change suit</span>
                     <span className="bg-black/30 px-2.5 py-1 rounded-full border border-rose-400/40 text-rose-200">🛡️ <b>J♥/♦</b> Cancel</span>
                   </div>
                   <button
@@ -1485,6 +1508,11 @@ const App: React.FC = () => {
   const isPlayerTurn = isLocalMP ? !gameState.showPassScreen : gameState.currentPlayerIndex === 0;
   const mustPickup = isPlayerTurn && gameState.pendingPickup > 0;
   const activeRules = isDailySeedRun ? undefined : gameRules;
+  const playCtx = playContext(gameState);
+  const urgent = isPlayerTurn && deckUrgent(playCtx);
+  const adding = isPlayerTurn && !!gameState.chain;
+  const showLastCall = isPlayerTurn && !flyingCard && !gameState.pendingSuitChoice
+    && canCallLastCard(humanPlayer.hand.length, gameState.lastCardCall === humanPlayer.id, activeRules);
   const themeCardBack = getThemeCardBackStyle(currentTheme);
   const anyLastCard = gameState.players.some((p) => p.hand.length === 1);
   const ownedPowerUps = !isDailySeedRun && gameState.gameMode === GameMode.VsBot
@@ -1666,7 +1694,7 @@ const App: React.FC = () => {
       </div>
 
       {/* HAND HINTS */}
-      <HandHints gameState={gameState} enabled={hintsEnabled && !gameState.wildStep} rules={isDailySeedRun ? undefined : gameRules} powerUpsShown={ownedPowerUps.length > 0} />
+      <HandHints gameState={gameState} enabled={hintsEnabled && !gameState.wildStep && !gameState.pendingSuitChoice} rules={isDailySeedRun ? undefined : gameRules} powerUpsShown={ownedPowerUps.length > 0} />
 
       {/* ERROR MESSAGE / TOAST - Accessible live alert */}
       {errorMsg && (
@@ -1685,12 +1713,12 @@ const App: React.FC = () => {
               ref={drawPileRef}
               onClick={handleDrawClick}
               disabled={!isPlayerTurn}
-              aria-label={mustPickup ? `Pick up ${gameState.pendingPickup} penalty cards` : `Draw a card from deck (${gameState.deck.length} remaining)`}
+              aria-label={deckAriaLabel(playCtx, gameState.deck.length)}
               style={themeCardBack}
-              className={`w-28 h-40 sm:w-36 sm:h-52 lg:w-40 lg:h-56 rounded-[14px] flex items-center justify-center transition-all transform ${mustPickup ? 'ring-4 ring-red-400 animate-pulse scale-105' : 'hover:-translate-y-2'} ${!isPlayerTurn ? 'opacity-80' : 'cursor-pointer'}`}
+              className={`w-28 h-40 sm:w-36 sm:h-52 lg:w-40 lg:h-56 rounded-[14px] flex items-center justify-center transition-all transform ${urgent ? 'ring-4 ring-red-400 animate-pulse scale-105' : adding ? 'ring-4 ring-emerald-400 scale-105' : 'hover:-translate-y-2'} ${!isPlayerTurn ? 'opacity-80' : 'cursor-pointer'}`}
             >
               <div className="plaque px-3.5 py-1.5 rounded-md">
-                <span className="sign-text text-lg sm:text-xl text-amber-100 tracking-widest">{mustPickup ? `+${gameState.pendingPickup}` : 'DRAW'}</span>
+                <span className="sign-text text-lg sm:text-xl text-amber-100 tracking-widest">{isPlayerTurn ? deckLabel(playCtx) : 'DRAW'}</span>
               </div>
             </button>
             {/* Deck thickness illusion */}
@@ -1790,15 +1818,21 @@ const App: React.FC = () => {
 
         {/* Control Bar */}
         <div className="flex gap-2 sm:gap-3 items-center justify-center w-full px-2 mb-3 z-50">
-          <div className={`sign-text whitespace-nowrap px-3 sm:px-5 py-2 rounded-lg text-sm md:text-base transition-all ${isPlayerTurn ? mustPickup ? 'plaque text-red-100 scale-105 animate-bounce' : 'plaque-active' : 'plaque text-stone-400'}`} style={isPlayerTurn && mustPickup ? { borderColor: '#f87171', boxShadow: '0 0 24px 2px rgba(248,113,113,0.5), 0 2px 0 rgba(0,0,0,0.55)' } : undefined}>
+          <div className={`sign-text whitespace-nowrap px-3 sm:px-5 py-2 rounded-lg text-sm md:text-base transition-all ${showLastCall ? 'max-sm:hidden' : ''} ${isPlayerTurn ? urgent ? 'plaque text-red-100 scale-105 animate-bounce' : 'plaque-active' : 'plaque text-stone-400'}`} style={urgent ? { borderColor: '#f87171', boxShadow: '0 0 24px 2px rgba(248,113,113,0.5), 0 2px 0 rgba(0,0,0,0.55)' } : undefined}>
             {isPlayerTurn
-              ? (mustPickup ? 'DEFEND OR DRAW!'
-                : gameState.wildStep === 'discard' ? 'THROW ONE AWAY'
+              ? (gameState.wildStep === 'discard' ? 'THROW ONE AWAY'
                 : gameState.wildStep === 'play' ? 'PLAY ANY CARD'
-                : isLocalMP ? `${humanPlayer.name.toUpperCase()}'S TURN!` : 'YOUR TURN!')
+                : turnBanner(playCtx) === 'YOUR TURN!' && isLocalMP ? `${humanPlayer.name.toUpperCase()}'S TURN!`
+                : turnBanner(playCtx))
                 + (gameState.extraTurnFor === humanPlayer.id ? ' ⏩' : '')
               : 'WAITING...'}
           </div>
+          {showLastCall && (
+            <button onClick={handleLastCardCall} className="sign-text bg-red-600 hover:bg-red-500 text-white px-3 sm:px-4 py-2.5 rounded-lg text-sm md:text-base whitespace-nowrap border-b-4 border-red-800 animate-pulse">📣 Last card!</button>
+          )}
+          {isPlayerTurn && gameState.lastCardCall === humanPlayer.id && (
+            <span className="plaque text-emerald-200 font-bold px-3 py-2.5 rounded-lg text-sm whitespace-nowrap">📣 Called</span>
+          )}
           {isPlayerTurn && <button onClick={handleSortClick} aria-label="Sort cards" className="plaque hover:brightness-125 text-amber-100 font-bold px-3 sm:px-4 py-2.5 rounded-lg active:translate-y-0.5 transition-all text-sm md:text-base whitespace-nowrap">Sort<span className="hidden sm:inline"> Cards</span></button>}
           {gameState.canUndo && isPlayerTurn && !isDailySeedRun && !flyingCard && (
             <button
@@ -1812,9 +1846,10 @@ const App: React.FC = () => {
                   setGameState(previousState);
                 }
               }}
+              aria-label="Undo"
               className="plaque hover:brightness-125 text-amber-200 font-bold px-3 sm:px-4 py-2.5 rounded-lg whitespace-nowrap active:translate-y-0.5 transition-all text-sm md:text-base"
             >
-              ↩️ Undo
+              ↩️<span className="max-sm:hidden"> Undo</span>
             </button>
           )}
         </div>
@@ -1824,9 +1859,9 @@ const App: React.FC = () => {
         <div className={`w-full max-w-5xl ${handScrolls ? 'overflow-x-auto overflow-y-hidden -mt-12 pt-12' : ''}`}>
         <div className={`flex flex-nowrap w-max mx-auto pb-4 min-h-[145px] items-end ${handScrolls ? 'px-8' : 'px-4'}`}>
           {humanPlayer.hand.map((card, i) => {
-            const canStack = mustPickup && isValidMove(card, topCard, gameState.pendingPickup, gameState.chosenSuit, activeRules, gameState.coverRequired);
-            const normalPlay = !mustPickup && isPlayerTurn && (Boolean(gameState.wildStep) || isValidMove(card, topCard, 0, gameState.chosenSuit, activeRules, gameState.coverRequired));
-            const playable = canStack || normalPlay;
+            const playable = isPlayerTurn && !gameState.pendingSuitChoice
+              && (gameState.wildStep === 'discard' || canPlay(gameState, card, activeRules));
+            const canStack = playable && mustPickup;
             const isHidden = card.id === hiddenCardId;
             const center = (humanPlayer.hand.length - 1) / 2;
             const offset = i - center;
@@ -1839,7 +1874,7 @@ const App: React.FC = () => {
                 theme={currentTheme}
                 playable={playable}
                 canStack={canStack}
-                dimmed={mustPickup && !playable}
+                dimmed={(urgent || adding) && !playable}
                 sorting={isSorting}
                 hidden={isHidden}
                 onClick={(e) => handleCardClick(e, card)}

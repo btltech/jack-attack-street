@@ -1,9 +1,9 @@
 // core/roomEngine.ts - Pure, server-authoritative room logic for online play.
 // No Cloudflare dependencies here so it can be unit-tested in Node.
-import type { Card, GameState } from './types';
+import type { Card, GameState, PlayChain } from './types';
 import { Suit, Difficulty, GameMode } from './types';
 import {
-  createNewGame, isValidMove, playCard, drawCard, chooseSuit, swapWith,
+  createNewGame, canPlay, playCard, drawCard, chooseSuit, swapWith, callLastCard,
   clearPeek, getBotDecision, botChooseSuit, botChooseSwap,
 } from './game';
 
@@ -37,6 +37,7 @@ export type ClientMsg =
   | { t: 'start'; size?: number; difficulty?: string }
   | { t: 'play'; cardId: string }
   | { t: 'draw' }
+  | { t: 'call' }
   | { t: 'suit'; suit: string }
   | { t: 'swap'; seat: number }
   | { t: 'react'; emoji: string }
@@ -62,6 +63,9 @@ export interface GameView {
   pendingSuitChoice: boolean;
   pendingSwap: boolean;
   coverRequired: boolean;
+  pendingSkip: boolean;      // you must play an 8 or miss your go
+  chain: PlayChain | null;   // you may add more cards (same rank, or a 7's suit) or tap Done
+  calledLastCard: boolean;   // the player whose go it is has called "Last card!"
   lastAction: string;
   winner: number | null;
   deadline: number;
@@ -199,7 +203,7 @@ export const act = (
       if (choosing) return fail('Finish your power card first');
       const card = g.players[seat].hand.find(c => c.id === msg.cardId);
       if (!card) return fail('Card not in your hand');
-      if (!isValidMove(card, topCard(g), g.pendingPickup, g.chosenSuit, undefined, g.coverRequired)) return fail('Illegal move');
+      if (!canPlay(g, card)) return fail('Illegal move');
       g = playCard(g, card.id);
       break;
     }
@@ -207,6 +211,12 @@ export const act = (
       if (choosing) return fail('Finish your power card first');
       g = drawCard(g);
       break;
+    case 'call': {
+      const next = callLastCard(g);
+      if (!next) return fail('Already called');
+      g = next;
+      break;
+    }
     case 'suit':
       if (!g.pendingSuitChoice) return fail('No suit to choose');
       if (!Object.values(Suit).includes(msg.suit as Suit)) return fail('Bad suit');
@@ -284,6 +294,9 @@ export const view = (room: RoomData, id: string): View => {
       pendingSuitChoice: g.pendingSuitChoice,
       pendingSwap: g.pendingSwap,
       coverRequired: g.coverRequired,
+      pendingSkip: !!g.pendingSkip,
+      chain: g.chain ?? null,
+      calledLastCard: !!g.lastCardCall && g.lastCardCall === g.players[g.currentPlayerIndex]?.id,
       lastAction: g.lastAction,
       winner: g.winnerId ? g.players.findIndex(p => p.id === g.winnerId) : null,
       deadline: room.deadline,

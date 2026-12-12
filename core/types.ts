@@ -62,6 +62,12 @@ export interface TournamentConfig {
   scores: Record<string, number>;  // playerId -> wins
 }
 
+// A turn in which the player may keep playing: more cards of `rank`, or (after a 7) more of `suit`.
+export interface PlayChain {
+  rank?: Rank;
+  suit?: Suit;
+}
+
 // 7. Define the full Game State
 export interface GameState {
   deck: Card[];
@@ -76,8 +82,11 @@ export interface GameState {
   gameMode: GameMode;
 
   // Power-up card states
-  pendingSuitChoice: boolean;      // Queen played - waiting for suit selection
-  chosenSuit: Suit | null;         // The suit chosen after Queen
+  pendingSuitChoice: boolean;      // Ace played - waiting for the player to name a suit
+  chosenSuit: Suit | null;         // The suit named with an Ace
+  pendingSkip?: boolean;           // 8 played - the current player plays an 8 or misses this go
+  chain?: PlayChain | null;        // The current player may keep playing (more of a rank, or a 7's suit)
+  lastCardCall?: string | null;    // Player who called "Last card!" this turn
   peekingCard: Card | null;        // 7 played - showing one opponent card
   peekingPlayerId: string | null;  // The player whose card is being peeked
   pendingSwap: boolean;            // Dormant: only the legacy hand-swap power can set this

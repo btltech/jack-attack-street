@@ -9,8 +9,14 @@ export interface GameRules {
     enableReverse: boolean;      // Kings reverse the direction of play
     enableQueenCover: boolean;   // Queens must be covered
     enableStacking: boolean;     // Attack cards can be answered
+    enableAceSuit: boolean;      // Aces go on anything and name the next suit
+    multiPlay: boolean;          // Play more cards of the same rank in one go
+    lastCardCall: boolean;       // Forget to call "Last card!" and pick up 2
+    noPowerFinish: boolean;      // Your last card can't be a power card
+    sevenRun: boolean;           // A 7 lets you play the rest of its suit
     queenCover: 'suit' | 'any';  // Cover a Queen with the same suit, or with any card
     twoDefence: 'two' | 'jack';  // A 2 is answered by a 2, or by a 2 or a Black / Red Jack
+    redJack: 'all' | 'one';      // A Red Jack cancels the whole pick-up, or one Black Jack
 }
 
 const defaultRules: GameRules = {
@@ -20,8 +26,14 @@ const defaultRules: GameRules = {
     enableReverse: true,
     enableQueenCover: true,
     enableStacking: true,
+    enableAceSuit: true,
+    multiPlay: true,
+    lastCardCall: true,
+    noPowerFinish: false,
+    sevenRun: false,
     queenCover: 'suit',
     twoDefence: 'two',
+    redJack: 'all',
 };
 
 // v2: the card powers changed (Kings reverse, Queens are covered), so older saved choices are not reused.
@@ -37,6 +49,7 @@ export const loadRules = (): GameRules => {
                 ...parsed,
                 queenCover: parsed.queenCover === 'any' ? 'any' : 'suit',
                 twoDefence: parsed.twoDefence === 'jack' ? 'jack' : 'two',
+                redJack: parsed.redJack === 'one' ? 'one' : 'all',
             };
         }
     } catch (e) {
@@ -83,7 +96,8 @@ const RuleToggle: React.FC<RuleToggleProps> = ({ label, emoji, description, enab
     </div>
 );
 
-type ToggleKey = 'enableAttack2' | 'enableBlackJack' | 'enableSkip' | 'enableReverse' | 'enableQueenCover' | 'enableStacking';
+type ToggleKey = 'enableAttack2' | 'enableBlackJack' | 'enableSkip' | 'enableReverse' | 'enableQueenCover' | 'enableStacking'
+    | 'enableAceSuit' | 'multiPlay' | 'lastCardCall' | 'noPowerFinish' | 'sevenRun';
 
 interface RuleChoiceProps<T extends string> {
     label: string;
@@ -158,10 +172,19 @@ const CustomRulesModal: React.FC<CustomRulesModalProps> = ({ onClose, rules, onR
     const ruleItems: Array<{ key: ToggleKey; label: string; emoji: string; description: string }> = [
         { key: 'enableAttack2', label: '+2 Attack', emoji: '💥', description: 'Play a 2 to make the next player pick up 2' },
         { key: 'enableBlackJack', label: 'Black Jack Attack', emoji: '🔥', description: 'Black Jacks force a pick up of 5' },
-        { key: 'enableSkip', label: 'Miss a Go (8s)', emoji: '🚫', description: '8s make the next player miss a go' },
+        { key: 'enableSkip', label: 'Miss a Go (8s)', emoji: '🚫', description: 'The next player misses a go, unless they play an 8 to pass it on' },
         { key: 'enableReverse', label: 'Reverse (Kings)', emoji: '↩️', description: 'Kings reverse the direction of play' },
         { key: 'enableQueenCover', label: 'Cover the Queen', emoji: '👑', description: 'After a Queen you must cover it, or pick up one card' },
         { key: 'enableStacking', label: 'Answer Attacks', emoji: '📚', description: 'Answer a 2 or Black Jack instead of picking up' },
+        { key: 'enableAceSuit', label: 'Ace Changes Suit', emoji: '🅰️', description: 'Play an Ace on anything and name the next suit' },
+        { key: 'multiPlay', label: 'Play Doubles', emoji: '➕', description: 'Play more cards of the same rank in one go' },
+        { key: 'lastCardCall', label: 'Call "Last Card"', emoji: '📣', description: 'Forget to call it before your last card? Pick up 2' },
+    ];
+
+    // House rules that only some groups play, off unless chosen.
+    const houseRuleItems: Array<{ key: ToggleKey; label: string; emoji: string; description: string }> = [
+        { key: 'noPowerFinish', label: 'No Finishing on Power Cards', emoji: '⛔', description: 'Your last card can’t be a 2, 8, Jack, Queen, King or Ace' },
+        { key: 'sevenRun', label: '7 Run', emoji: '7️⃣', description: 'A 7 lets you play the rest of its suit too; only the last card’s power counts' },
     ];
 
     return (
@@ -214,6 +237,30 @@ const CustomRulesModal: React.FC<CustomRulesModalProps> = ({ onClose, rules, onR
                             ]}
                             onChange={(v) => handleChange('twoDefence', v)}
                         />
+                        <RuleChoice
+                            label="What a Red Jack cancels"
+                            emoji="🛡️"
+                            value={localRules.redJack}
+                            options={[
+                                { value: 'all', label: 'The lot', description: 'A Red Jack wipes out the whole pick-up, however big.' },
+                                { value: 'one', label: 'One Black Jack', description: 'A Red Jack takes off 5; the rest still has to be answered or picked up.' },
+                            ]}
+                            onChange={(v) => handleChange('redJack', v)}
+                        />
+                    </div>
+                    <div className="bg-white/10 rounded-xl p-4 mb-4">
+                        <div className="font-bold text-sm text-yellow-300 mb-1">🏠 House rules</div>
+                        <div className="text-xs text-purple-300 mb-1">Some groups play these. Off unless you turn them on.</div>
+                        {houseRuleItems.map((item) => (
+                            <RuleToggle
+                                key={item.key}
+                                label={item.label}
+                                emoji={item.emoji}
+                                description={item.description}
+                                enabled={localRules[item.key]}
+                                onChange={(val) => handleChange(item.key, val)}
+                            />
+                        ))}
                     </div>
                 </div>
 

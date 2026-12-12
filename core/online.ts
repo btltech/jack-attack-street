@@ -78,6 +78,7 @@ export interface OnlineRoomHook {
   sendStart: (size: number, difficulty: Difficulty) => void;
   sendPlay: (cardId: string) => void;
   sendDraw: () => void;
+  sendCall: () => void;
   sendSuit: (suit: Suit) => void;
   sendSwap: (seat: number) => void;
   sendReact: (emoji: string) => void;
@@ -206,6 +207,10 @@ export const useOnlineRoom = (roomCode: string, nickname: string): OnlineRoomHoo
     sendMsg({ t: 'draw' });
   }, [sendMsg]);
 
+  const sendCall = useCallback(() => {
+    sendMsg({ t: 'call' });
+  }, [sendMsg]);
+
   const sendSuit = useCallback((suit: Suit) => {
     sendMsg({ t: 'suit', suit });
   }, [sendMsg]);
@@ -235,6 +240,7 @@ export const useOnlineRoom = (roomCode: string, nickname: string): OnlineRoomHoo
     sendStart,
     sendPlay,
     sendDraw,
+    sendCall,
     sendSuit,
     sendSwap,
     sendReact,
