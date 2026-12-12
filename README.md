@@ -15,6 +15,7 @@ core/                            Jack Attack game logic, sounds, themes, online 
 components/                      Jack Attack UI components
 ayo/, ayo-app/                   Ayò Ọlọ́pọ́n entry page, UI, engine, sounds, online client
 dice/, dice-app/                 Street Dice: daily push-your-luck dice game (page, UI, sounds, leaderboard client)
+ludo/, ludo-app/                 Street Ludo: classic Ludo vs bots or pass & play (rules engine in core/ludoEngine.ts)
 rules/, ayo-rules/               Static rules pages for each game
 public/                          Static assets
 scripts/og/                      SVG sources for Open Graph share images

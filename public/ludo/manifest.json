@@ -1,0 +1,20 @@
+{
+  "id": "/ludo/",
+  "name": "Street Ludo",
+  "short_name": "Street Ludo",
+  "description": "Classic Ludo for 2 to 4 players: roll a 6, capture rivals, race home.",
+  "start_url": "/ludo/?source=pwa",
+  "scope": "/ludo/",
+  "display": "standalone",
+  "background_color": "#1e1b4b",
+  "theme_color": "#2e1065",
+  "orientation": "any",
+  "icons": [
+    { "src": "/ludo/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/ludo/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/ludo/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ],
+  "categories": ["games", "entertainment"],
+  "lang": "en",
+  "dir": "ltr"
+}

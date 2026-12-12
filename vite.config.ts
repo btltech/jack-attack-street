@@ -21,6 +21,8 @@ export default defineConfig(() => {
           jackattack: path.resolve(__dirname, 'jackattack/index.html'),
           marketMargin: path.resolve(__dirname, 'market-margin/index.html'),
           dice: path.resolve(__dirname, 'dice/index.html'),
+          ludo: path.resolve(__dirname, 'ludo/index.html'),
+          ludoRules: path.resolve(__dirname, 'ludo-rules/index.html'),
           ayo: path.resolve(__dirname, 'ayo/index.html'),
           rules: path.resolve(__dirname, 'rules/index.html'),
           ayoRules: path.resolve(__dirname, 'ayo-rules/index.html'),
