@@ -47,6 +47,17 @@ const getLevel = (xp: number) => Math.floor(xp / 100) + 1;
 
 const REACTIONS = ['👏', '🔥', '😱', '😂', '👑', 'E kú iṣẹ́!'];
 
+// Sowing speed. Brisk unless the player has picked another: a long relay at Classic takes about 20 seconds.
+type SowPace = 'slow' | 'steady' | 'brisk';
+const PACE_KEY = 'ayo-sow-pace-v1';
+const loadSowPace = (): SowPace => {
+  try {
+    const saved = localStorage.getItem(PACE_KEY);
+    if (saved === 'slow' || saved === 'steady' || saved === 'brisk') return saved;
+  } catch { /* storage unavailable */ }
+  return 'brisk';
+};
+
 const AyoApp: React.FC = () => {
   const [screen, setScreen] = useState<'lobby' | 'game' | 'online'>('lobby');
   const [modeTab, setModeTab] = useState<'ai' | 'online' | 'local' | 'challenge'>('ai');
@@ -57,7 +68,11 @@ const AyoApp: React.FC = () => {
   const [dailyStreakVersion, setDailyStreakVersion] = useState<number>(0);
   const [dailyResult, setDailyResult] = useState<{ streak: number; firstWinToday: boolean } | null>(null);
   const [ruleSet, setRuleSet] = useState<AyoRuleSet>('yoruba_ayo');
-  const [sowPace, setSowPace] = useState<'slow' | 'steady' | 'brisk'>('steady');
+  const [sowPace, setSowPace] = useState<SowPace>(loadSowPace);
+  useEffect(() => {
+    try { localStorage.setItem(PACE_KEY, sowPace); } catch { /* storage unavailable */ }
+  }, [sowPace]);
+  const [handGlideMs, setHandGlideMs] = useState<number>(180);
   const [is3D, setIs3D] = useState<boolean>(true);
   const [viewportW, setViewportW] = useState<number>(() => (typeof window === 'undefined' ? 1024 : window.innerWidth));
   useEffect(() => {
@@ -208,9 +223,27 @@ const AyoApp: React.FC = () => {
     // Long relay chains speed up as they go, so a 40-seed chain doesn't make you wait half a minute.
     const baseDelay = sowPace === 'slow' ? 920 : sowPace === 'brisk' ? 380 : 680;
     const initialScoopMs = sowPace === 'slow' ? 620 : sowPace === 'brisk' ? 260 : 460;
+    const relayPauseMs = sowPace === 'brisk' ? 200 : 380;
+    const pacedGlideMs = sowPace === 'slow' ? 430 : sowPace === 'brisk' ? 180 : 320;
     const dropTotal = steps.filter((st) => st.kind === 'drop').length;
     const lastDropIdx = steps.reduce((acc, st, i) => (st.kind === 'drop' ? i : acc), -1);
-    const speedAt = (dropNo: number) => Math.max(0.42, 1 - Math.max(0, dropNo - 7) * 0.022);
+    const calmSpeedAt = (dropNo: number) => Math.max(0.42, 1 - Math.max(0, dropNo - 7) * 0.022);
+    // Traditional relays can run past 100 seeds. The first few always play at the chosen pace; if the whole
+    // move would then outlast the limit, the rest is squeezed to fit (but never faster than the eye can follow).
+    const CALM_DROPS = 8;
+    const maxMoveMs = sowPace === 'slow' ? 20000 : sowPace === 'brisk' ? 7000 : 12000;
+    let calmMs = initialScoopMs;
+    let restMs = 0;
+    let seen = 0;
+    steps.forEach((st) => {
+      if (st.kind === 'capture') { calmMs += baseDelay * 0.8 + 700; return; }
+      const ms = baseDelay * calmSpeedAt(seen) + (st.kind === 'scoop' ? relayPauseMs : 0);
+      if (seen < CALM_DROPS) calmMs += ms; else restMs += ms;
+      if (st.kind === 'drop') seen++;
+    });
+    const squeeze = restMs > 0 ? Math.min(1, Math.max(0.2, (maxMoveMs - calmMs) / restMs)) : 1;
+    const squeezeAt = (dropNo: number) => (dropNo < CALM_DROPS ? 1 : squeeze);
+    const speedAt = (dropNo: number) => calmSpeedAt(dropNo) * squeezeAt(dropNo);
     const human = (seat: number | undefined) => isPassAndPlay || seat === 0;
 
     setAnimLong(dropTotal > 9);
@@ -245,6 +278,7 @@ const AyoApp: React.FC = () => {
         const glideTid = window.setTimeout(() => {
           setHandPit(step.activePit);
           setHandPhase('glide');
+          setHandGlideMs(Math.min(pacedGlideMs, Math.round(stepMs)));
           setCapturedPits([]);
         }, elapsed);
         animTimersRef.current.push(glideTid);
@@ -284,7 +318,7 @@ const AyoApp: React.FC = () => {
         }, elapsed);
         animTimersRef.current.push(scoopTid);
 
-        elapsed += baseDelay * speedAt(dropNo) + 380;
+        elapsed += baseDelay * speedAt(dropNo) + relayPauseMs * squeezeAt(dropNo);
       } else {
         // Capture highlight + talking-drum audio (traditional opposite-pit, 4-seed, or Oware 2-3)
         const capTid = window.setTimeout(() => {
@@ -425,15 +459,20 @@ const AyoApp: React.FC = () => {
     window.history.replaceState(null, '', u.toString());
   };
 
+  // On phones the board stands upright, so its height decides whether the whole game fits on one screen.
+  const isPhone = viewportW < 640;
+  // Everything on the screen that isn't a pit: buttons, messages, name rows, gaps (and reactions online).
+  const boardChromePx = screen === 'online' ? 400 : 354;
+
   // Render seeds inside a pit (visual cluster + crisp accessible count badge)
   const renderSeeds = (count: number) => {
     const visible = Math.min(count, 12);
     return (
-      <div className="relative w-full h-full flex flex-wrap items-center justify-center content-center gap-1 p-1.5 pointer-events-none">
+      <div className="relative w-full h-full flex flex-wrap items-center justify-center content-center gap-[2%] sm:gap-1 p-1 sm:p-1.5 pointer-events-none">
         {Array.from({ length: visible }, (_, i) => (
           <span
             key={i}
-            className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full shadow-md inline-block transition-transform duration-200"
+            className={`${isPhone ? 'w-[20%] aspect-square' : 'w-4 h-4'} rounded-full shadow-md inline-block transition-transform duration-200`}
             style={{
               background: currentSkin.gradient,
               border: `1.5px solid ${currentSkin.border}`,
@@ -462,24 +501,24 @@ const AyoApp: React.FC = () => {
     // Bottom row is always the viewer's side; Top row is opponent's side (reversed so counter-clockwise flows naturally!)
     const bottomIndices = flipPerspective ? [6, 7, 8, 9, 10, 11] : [0, 1, 2, 3, 4, 5];
     const topIndices = flipPerspective ? [5, 4, 3, 2, 1, 0] : [11, 10, 9, 8, 7, 6];
-    const isVertical = viewportW < 640;
+    const isVertical = isPhone;
     const topScore = flipPerspective ? scores[0] : scores[1];
     const bottomScore = flipPerspective ? scores[1] : scores[0];
 
     return (
       <div className="w-full max-w-4xl mx-auto" style={{ perspective: is3D && !isVertical ? '1100px' : undefined }}>
         {/* Top Row Header */}
-        <div className="flex items-center justify-between mb-2.5 px-2">
-          <div className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold border-2 transition-all ${
+        <div className="flex items-center justify-between gap-2 mb-2 sm:mb-2.5 px-1 sm:px-2">
+          <div className={`inline-flex min-w-0 items-center gap-2 px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold border-2 transition-all ${
             topActive ? 'bg-amber-400 text-slate-950 border-yellow-200 scale-105 shadow-lg' : 'bg-black/45 text-emerald-100 border-white/15'
           }`}>
-            <span>{topLabel}</span>
+            <span className="truncate">{topLabel}</span>
             {topActive && <span className="animate-pulse">⏳</span>}
           </div>
           <div
             key={`top-score-${topScore}`}
             data-score={flipPerspective ? 0 : 1}
-            className={`bg-black/50 border border-amber-400/40 px-4 py-1.5 rounded-full font-display font-black text-amber-300 text-sm sm:text-base tabular-nums ${isAnimating ? 'ayo-pop' : ''}`}
+            className={`shrink-0 whitespace-nowrap bg-black/50 border border-amber-400/40 px-3 sm:px-4 py-1.5 rounded-full font-display font-black text-amber-300 text-sm sm:text-base tabular-nums ${isAnimating ? 'ayo-pop' : ''}`}
           >
             Captured: {topScore} / 25
           </div>
@@ -487,7 +526,7 @@ const AyoApp: React.FC = () => {
 
         {/* Carved Hardwood Ọpọ́n Board */}
         <div
-          className="relative rounded-[2.2rem] p-4 sm:p-6 shadow-[0_28px_60px_rgba(0,0,0,0.65)] border-4 border-amber-500/80 transition-transform duration-500"
+          className="relative rounded-[2.2rem] px-4 py-3 sm:p-6 shadow-[0_28px_60px_rgba(0,0,0,0.65)] border-4 border-amber-500/80 transition-transform duration-500"
           style={{
             background: 'linear-gradient(155deg, #7c3a14 0%, #59260a 48%, #3e1905 100%)',
             transform: is3D && !isVertical ? 'rotateX(14deg)' : 'none',
@@ -509,7 +548,6 @@ const AyoApp: React.FC = () => {
               // opponent's column is on the left and runs top to bottom in reverse index order.
               const leftPct = isVertical ? (isTopRow ? 25 : 75) : ((col + 0.5) / 6) * 100;
               const topPct = isVertical ? ((5 - col + 0.5) / 6) * 100 : (isTopRow ? 24 : 76);
-              const glideDuration = sowPace === 'slow' ? 430 : sowPace === 'brisk' ? 180 : 320;
               const handTransform =
                 handPhase === 'scoop'
                   ? 'translate(-50%, -44%) scale(0.94)'
@@ -523,7 +561,7 @@ const AyoApp: React.FC = () => {
                   style={{
                     left: `${leftPct}%`,
                     top: `${topPct}%`,
-                    transition: `left ${glideDuration}ms cubic-bezier(0.32, 0.08, 0.24, 1), top ${glideDuration}ms cubic-bezier(0.32, 0.08, 0.24, 1)`,
+                    transition: `left ${handGlideMs}ms cubic-bezier(0.32, 0.08, 0.24, 1), top ${handGlideMs}ms cubic-bezier(0.32, 0.08, 0.24, 1)`,
                   }}
                 >
                   {/* Single falling seed dropping from hand into the pit */}
@@ -606,6 +644,7 @@ const AyoApp: React.FC = () => {
                   disabled={!isLegal}
                   onClick={() => isLegal && onPitClick(pitIdx)}
                   aria-label={`${label} pit ${(pitIdx % 6) + 1}, ${count} seeds${isLegal ? ', playable' : ''}${isSuggested ? ', suggested move' : ''}`}
+                  style={isVertical ? { maxWidth: `clamp(44px, calc((100svh - ${boardChromePx}px) / 6), 92px)` } : undefined}
                   className={`relative aspect-square rounded-full flex items-center justify-center transition-all duration-200 border-2 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-yellow-300 ${isVertical ? 'w-full max-w-[92px] mx-auto' : ''} ${stateClass} ${isSuggested ? 'ring-4 ring-emerald-300' : ''}`}
                 >
                   {isActive && animStepKind && (
@@ -640,7 +679,7 @@ const AyoApp: React.FC = () => {
                 <div className="relative">
                   <div className="absolute left-1/2 top-0 bottom-0 w-1.5 -translate-x-1/2 rounded-full bg-gradient-to-b from-amber-900 via-amber-400/50 to-amber-900 opacity-70" />
                   <div
-                    className="grid grid-cols-2 gap-x-6 gap-y-3 relative z-10"
+                    className="grid grid-cols-2 gap-x-6 gap-y-2 relative z-10"
                     style={{ gridAutoFlow: 'column', gridTemplateRows: 'repeat(6, auto)' }}
                   >
                     {leftCol.map((i) => renderPit(i, true))}
@@ -671,17 +710,17 @@ const AyoApp: React.FC = () => {
         </div>
 
         {/* Bottom Row Header */}
-        <div className="flex items-center justify-between mt-3 px-2">
-          <div className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold border-2 transition-all ${
+        <div className="flex items-center justify-between gap-2 mt-2 sm:mt-3 px-1 sm:px-2">
+          <div className={`inline-flex min-w-0 items-center gap-2 px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold border-2 transition-all ${
             bottomActive ? 'bg-yellow-400 text-slate-950 border-white scale-105 shadow-lg' : 'bg-black/45 text-emerald-100 border-white/15'
           }`}>
-            <span>{bottomLabel}</span>
-            {bottomActive && <span>◀ Your Move</span>}
+            <span className="truncate">{bottomLabel}</span>
+            {bottomActive && <span className="shrink-0">◀<span className="sr-only sm:not-sr-only"> Your Move</span></span>}
           </div>
           <div
             key={`bottom-score-${bottomScore}`}
             data-score={flipPerspective ? 1 : 0}
-            className={`bg-black/50 border border-emerald-400/50 px-4 py-1.5 rounded-full font-display font-black text-emerald-300 text-sm sm:text-base tabular-nums ${isAnimating ? 'ayo-pop' : ''}`}
+            className={`shrink-0 whitespace-nowrap bg-black/50 border border-emerald-400/50 px-3 sm:px-4 py-1.5 rounded-full font-display font-black text-emerald-300 text-sm sm:text-base tabular-nums ${isAnimating ? 'ayo-pop' : ''}`}
           >
             Captured: {bottomScore} / 25
           </div>
@@ -937,7 +976,7 @@ const AyoApp: React.FC = () => {
     const meSeat = v.seats[mySeat];
 
     return (
-      <div className="min-h-screen bg-gradient-to-br from-emerald-950 via-green-950 to-slate-950 text-white flex flex-col justify-between p-4">
+      <div className="min-h-screen supports-[height:100svh]:min-h-[100svh] bg-gradient-to-br from-emerald-950 via-green-950 to-slate-950 text-white flex flex-col justify-between p-4">
         <div className="max-w-5xl w-full mx-auto flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
             <button onClick={leaveOnline} className="bg-red-700 hover:bg-red-600 px-3.5 py-1.5 rounded-full text-xs font-bold border-b-4 border-red-900">
@@ -948,7 +987,7 @@ const AyoApp: React.FC = () => {
             </button>
           </div>
           <div className="flex items-center gap-2">
-            <button onClick={() => setIs3D(!is3D)} className="bg-black/45 px-3 py-1.5 rounded-full text-xs font-bold border border-white/20">
+            <button onClick={() => setIs3D(!is3D)} className="hidden sm:block bg-black/45 px-3 py-1.5 rounded-full text-xs font-bold border border-white/20">
               {is3D ? '🧊 3D On' : '📐 2D View'}
             </button>
             <button onClick={toggleMute} className="bg-black/45 px-3 py-1.5 rounded-full text-sm border border-white/20" aria-label="Toggle sound">
@@ -957,7 +996,7 @@ const AyoApp: React.FC = () => {
           </div>
         </div>
 
-        <div className="my-auto py-4">
+        <div className="my-auto py-2 sm:py-4">
           <div aria-live="polite" className="text-center mb-3">
             <span className="inline-block bg-black/50 border border-white/20 px-5 py-1.5 rounded-full text-sm font-bold text-amber-100">
               {g.lastAction}
@@ -986,7 +1025,7 @@ const AyoApp: React.FC = () => {
           )}
 
           {/* Reactions Bar */}
-          <div className="flex justify-center mt-5">
+          <div className="flex justify-center mt-3 sm:mt-5">
             <div className="flex items-center gap-1.5 bg-black/45 px-3 py-1.5 rounded-full border border-white/15">
               {REACTIONS.map((emoji) => (
                 <button
@@ -1095,7 +1134,7 @@ const AyoApp: React.FC = () => {
     };
 
     return (
-      <div className="min-h-screen bg-gradient-to-br from-emerald-950 via-green-950 to-slate-950 text-white flex flex-col justify-between p-4 relative overflow-hidden">
+      <div className="min-h-screen supports-[height:100svh]:min-h-[100svh] bg-gradient-to-br from-emerald-950 via-green-950 to-slate-950 text-white flex flex-col justify-between p-4 relative overflow-hidden">
         {showGuide && renderPictorialGuide()}
         {showSkins && renderSkinsModal()}
 
@@ -1115,7 +1154,7 @@ const AyoApp: React.FC = () => {
               ← Menu
             </button>
             <button onClick={() => setShowGuide(true)} className="bg-black/45 hover:bg-black/65 px-3.5 py-2 rounded-full text-xs sm:text-sm font-bold border border-white/20">
-              ❓ Rules
+              ❓<span className="sr-only sm:not-sr-only"> Rules</span>
             </button>
           </div>
 
@@ -1130,11 +1169,12 @@ const AyoApp: React.FC = () => {
             >
               {sowPace === 'slow' ? '🐢 Relaxed' : sowPace === 'brisk' ? '⚡ Brisk' : '🪵 Classic'}
             </button>
-            <button onClick={() => { playAyoClick(); setIs3D(!is3D); }} className="bg-black/45 hover:bg-black/65 px-3.5 py-2 rounded-full text-xs sm:text-sm font-bold border border-amber-400/40 text-amber-200">
+            {/* The tilt only applies to the wide board, so phones don't show the switch. */}
+            <button onClick={() => { playAyoClick(); setIs3D(!is3D); }} className="hidden sm:block bg-black/45 hover:bg-black/65 px-3.5 py-2 rounded-full text-xs sm:text-sm font-bold border border-amber-400/40 text-amber-200">
               {is3D ? '🧊 3D View' : '📐 2D View'}
             </button>
             <button onClick={() => setShowSkins(true)} className="bg-black/45 hover:bg-black/65 px-3.5 py-2 rounded-full text-xs sm:text-sm font-bold border border-white/20">
-              🎨 Skins
+              🎨<span className="sr-only sm:not-sr-only"> Skins</span>
             </button>
             <button onClick={toggleMute} className="bg-black/45 hover:bg-black/65 px-3 py-2 rounded-full text-base border border-white/20" aria-label="Toggle sound">
               {muted ? '🔇' : '🔊'}
@@ -1143,9 +1183,10 @@ const AyoApp: React.FC = () => {
         </header>
 
         {/* Board Area */}
-        <main className="my-auto py-4">
-          <div className="text-center mb-4 flex items-center justify-center gap-2.5 flex-wrap">
-            <span aria-live="polite" className="inline-block bg-black/50 border border-white/20 px-5 py-2 rounded-full text-sm sm:text-base font-bold text-amber-100 shadow-lg">
+        <main className="my-auto py-2 sm:py-4">
+          {/* Phones keep room for two rows here, so the board stays put when Hint or Skip comes and goes. */}
+          <div className="text-center mb-2 sm:mb-4 min-h-[72px] sm:min-h-0 content-center flex items-center justify-center gap-2 sm:gap-2.5 flex-wrap">
+            <span aria-live="polite" className="inline-block bg-black/50 border border-white/20 px-3 sm:px-5 py-1.5 sm:py-2 rounded-full text-xs sm:text-base font-bold text-amber-100 shadow-lg">
               {isAnimating
                 ? animStepKind === 'scoop'
                   ? `✋ Scooped ${seedsInHand} seed${seedsInHand === 1 ? '' : 's'} — relay sowing...`

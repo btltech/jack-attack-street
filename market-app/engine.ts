@@ -58,27 +58,34 @@ function randomFrom(seed: string) {
 }
 
 export function makeRounds(seed: string): Round[] {
-  const random = randomFrom('market-margin-v1/' + seed);
+  const random = randomFrom('market-margin-v2/' + seed);
   const firstMarket = random(0, markets.length - 1);
   return [0, 1, 2].map(index => {
     const market = markets[(firstMarket + index) % markets.length];
     const objective: Objective = index === 1 ? 'profit' : 'cash';
-    const deals: Deal[] = [];
-    for (const name of market.names) {
-      const unitCost = random(2, 5) * 100;
-      const bought = random(8, 18);
-      const sold = index === 0 ? bought : bought - random(1, 4);
-      const deal: Deal = {
-        name, bought, sold, unitCost,
-        unitPrice: unitCost + random(2, 5) * 100,
-        overhead: random(6, 22) * 100,
-        cardFee: index === 2 ? random(2, 5) * 10 : 0,
-      };
-      const used = deals.map(other => settle(other)[objective]);
-      while (used.includes(settle(deal)[objective])) deal.overhead += 100;
-      deals.push(deal);
-    }
-    return { market: market.market, title: market.title, objective, deals };
+    const makeDeals = () => {
+      const deals: Deal[] = [];
+      for (const name of market.names) {
+        const unitCost = random(2, 5) * 100;
+        const bought = random(8, 18);
+        const sold = index === 0 ? bought : bought - random(1, index === 1 ? 7 : 4);
+        const deal: Deal = {
+          name, bought, sold, unitCost,
+          unitPrice: unitCost + random(2, 5) * 100,
+          overhead: random(6, 22) * 100,
+          cardFee: index === 2 ? random(2, 5) * 10 : 0,
+        };
+        const used = deals.map(other => settle(other)[objective]);
+        while (used.includes(settle(deal)[objective])) deal.overhead += 100;
+        deals.push(deal);
+      }
+      return deals;
+    };
+    const round: Round = { market: market.market, title: market.title, objective, deals: makeDeals() };
+    // The profit round only teaches something if chasing cash would pick the wrong deal, so redraw until
+    // the two goals disagree. The seed decides every redraw, so the daily is still the same for everyone.
+    while (objective === 'profit' && bestDeal(round) === bestDeal({ ...round, objective: 'cash' })) round.deals = makeDeals();
+    return round;
   });
 }
 
