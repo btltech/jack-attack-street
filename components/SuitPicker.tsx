@@ -1,12 +1,14 @@
 // components/SuitPicker.tsx - Modal for naming the next suit after an Ace
 import React, { useEffect, useRef } from 'react';
-import { Suit } from '../core/types';
+import { Rank, Suit } from '../core/types';
+import { rankName } from '../core/game';
 
 interface SuitPickerProps {
     onSelectSuit: (suit: Suit) => void;
+    rank?: Rank; // the card that changed the suit (an Ace unless a variant says otherwise)
 }
 
-const SuitPicker: React.FC<SuitPickerProps> = ({ onSelectSuit }) => {
+const SuitPicker: React.FC<SuitPickerProps> = ({ onSelectSuit, rank = Rank.Ace }) => {
     const firstSuit = useRef<HTMLButtonElement>(null);
     // Move focus into the dialog, so screen readers announce it and the keyboard starts on a suit.
     useEffect(() => { firstSuit.current?.focus(); }, []);
@@ -21,7 +23,7 @@ const SuitPicker: React.FC<SuitPickerProps> = ({ onSelectSuit }) => {
     return (
         <div role="dialog" aria-modal="true" aria-labelledby="suit-picker-title" aria-describedby="suit-picker-prompt" className="fixed inset-0 bg-black/80 flex items-center justify-center z-[100] animate-in fade-in">
             <div className="bg-white rounded-3xl p-8 shadow-2xl border-4 border-yellow-400 max-w-sm w-full mx-4">
-                <h2 id="suit-picker-title" className="text-3xl font-black text-center text-purple-600 mb-2"><span aria-hidden="true">🅰️</span> ACE!</h2>
+                <h2 id="suit-picker-title" className="text-3xl font-black text-center text-purple-600 mb-2"><span aria-hidden="true">{rank === Rank.Ace ? '🅰️' : '🎨'}</span> {rankName(rank).toUpperCase()}!</h2>
                 <p id="suit-picker-prompt" className="text-center text-gray-600 font-bold mb-6">Name the next suit:</p>
 
                 <div className="grid grid-cols-2 gap-4">

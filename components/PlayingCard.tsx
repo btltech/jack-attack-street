@@ -1,6 +1,8 @@
 // components/PlayingCard.tsx - Large, WCAG-accessible street-arcade playing card with power-card styling
 import React from 'react';
 import { Card, Rank, Suit } from '../core/types';
+import { cardPower } from '../core/game';
+import type { GameRules } from '../core/ruleVariants';
 import { themes } from '../core/themes';
 import type { CardTheme } from '../core/themes';
 
@@ -31,64 +33,52 @@ export const getThemeCardBackStyle = (theme?: CardTheme): React.CSSProperties =>
   };
 };
 
-const getPowerMeta = (card: Card): { label: string; aria: string; badgeClass: string; cardAccent: string; isBlackJack?: boolean } | null => {
-  const isBJ = card.rank === Rank.Jack && (card.suit === Suit.Spades || card.suit === Suit.Clubs);
-  if (isBJ) {
-    return {
-      label: '🔥 +5',
-      aria: 'Black Jack plus 5 attack',
-      badgeClass: 'bg-amber-400 text-slate-950 border border-yellow-200',
-      cardAccent: 'bg-gradient-to-b from-slate-900 via-gray-950 to-black border-amber-400 text-white',
-      isBlackJack: true,
-    };
+// The label on a power card. A card whose power is switched off in these rules gets none.
+const getPowerMeta = (card: Card, rules?: GameRules): { label: string; aria: string; badgeClass: string; cardAccent: string; isBlackJack?: boolean } | null => {
+  const power = cardPower(card, rules);
+  switch (power?.kind) {
+    case 'pickup':
+      if (card.rank === Rank.Jack) {
+        return {
+          label: `🔥 +${power.amount}`,
+          aria: `Black Jack plus ${power.amount} attack`,
+          badgeClass: 'bg-amber-400 text-slate-950 border border-yellow-200',
+          cardAccent: 'bg-gradient-to-b from-slate-900 via-gray-950 to-black border-amber-400 text-white',
+          isBlackJack: true,
+        };
+      }
+      return { label: `💥 +${power.amount}`, aria: `plus ${power.amount} attack`, badgeClass: 'bg-red-700 text-white', cardAccent: 'border-red-400' };
+    case 'cancel':
+      return {
+        label: '🛡️ CANCEL',
+        aria: card.rank === Rank.Jack ? 'Red Jack cancels Black Jack attack' : 'cancels the Ace of Hearts',
+        badgeClass: 'bg-rose-700 text-white',
+        cardAccent: 'border-rose-400',
+      };
+    case 'cover':
+      return { label: '👑 COVER', aria: 'Queen: must be covered', badgeClass: 'bg-purple-700 text-white', cardAccent: 'border-purple-500' };
+    case 'swap':
+      return { label: '👸 SWAP', aria: 'swaps hands with the player on your left', badgeClass: 'bg-fuchsia-700 text-white', cardAccent: 'border-fuchsia-500' };
+    case 'reverse':
+      return { label: '↩️ REVERSE', aria: 'Reverse direction', badgeClass: 'bg-indigo-700 text-white', cardAccent: 'border-indigo-400' };
+    case 'run':
+      return { label: '7️⃣ RUN', aria: 'plays the rest of its suit', badgeClass: 'bg-emerald-700 text-white', cardAccent: 'border-emerald-400' };
+    case 'skip':
+      return { label: '🚫 SKIP', aria: 'Skip turn', badgeClass: 'bg-sky-700 text-white', cardAccent: 'border-sky-400' };
+    case 'wild':
+      // The standard Ace has never carried a label. Another rank needs one, or nobody would guess.
+      return card.rank === Rank.Ace ? null
+        : { label: '🎨 SUIT', aria: 'changes the suit', badgeClass: 'bg-teal-700 text-white', cardAccent: 'border-teal-400' };
+    default:
+      return null;
   }
-  const isRJ = card.rank === Rank.Jack && (card.suit === Suit.Hearts || card.suit === Suit.Diamonds);
-  if (isRJ) {
-    return {
-      label: '🛡️ CANCEL',
-      aria: 'Red Jack cancels Black Jack attack',
-      badgeClass: 'bg-rose-700 text-white',
-      cardAccent: 'border-rose-400',
-    };
-  }
-  if (card.rank === Rank.Two) {
-    return {
-      label: '💥 +2',
-      aria: 'plus 2 attack',
-      badgeClass: 'bg-red-700 text-white',
-      cardAccent: 'border-red-400',
-    };
-  }
-  if (card.rank === Rank.Queen) {
-    return {
-      label: '👑 COVER',
-      aria: 'Queen: must be covered',
-      badgeClass: 'bg-purple-700 text-white',
-      cardAccent: 'border-purple-500',
-    };
-  }
-  if (card.rank === Rank.King) {
-    return {
-      label: '↩️ REVERSE',
-      aria: 'Reverse direction',
-      badgeClass: 'bg-indigo-700 text-white',
-      cardAccent: 'border-indigo-400',
-    };
-  }
-  if (card.rank === Rank.Eight) {
-    return {
-      label: '🚫 SKIP',
-      aria: 'Skip turn',
-      badgeClass: 'bg-sky-700 text-white',
-      cardAccent: 'border-sky-400',
-    };
-  }
-  return null;
 };
 
 interface PlayingCardProps {
   card: Card;
   theme?: CardTheme;
+  /** The rules in play. Left out, the card shows its standard power. */
+  rules?: GameRules;
   size?: 'hand' | 'discard';
   playable?: boolean;
   canStack?: boolean;
@@ -104,6 +94,7 @@ const isCourt = (rank: Rank): boolean => rank === Rank.Jack || rank === Rank.Que
 const PlayingCard: React.FC<PlayingCardProps> = ({
   card,
   theme,
+  rules,
   size = 'hand',
   playable = false,
   canStack = false,
@@ -114,7 +105,7 @@ const PlayingCard: React.FC<PlayingCardProps> = ({
   onClick,
 }) => {
   const isRed = card.suit === Suit.Hearts || card.suit === Suit.Diamonds;
-  const power = getPowerMeta(card);
+  const power = getPowerMeta(card, rules);
   const isDarkThemeFace = Boolean(theme && (theme.id === 'dark' || theme.id === 'neon'));
   const isDarkCard = Boolean(power?.isBlackJack || isDarkThemeFace);
 
