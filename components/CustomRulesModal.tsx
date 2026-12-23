@@ -2,69 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 
-export interface GameRules {
-    enableAttack2: boolean;      // 2s make the next player pick up 2
-    enableBlackJack: boolean;    // Black Jacks = pick up 5
-    enableSkip: boolean;         // 8s: the next player misses a go
-    enableReverse: boolean;      // Kings reverse the direction of play
-    enableQueenCover: boolean;   // Queens must be covered
-    enableStacking: boolean;     // Attack cards can be answered
-    enableAceSuit: boolean;      // Aces go on anything and name the next suit
-    multiPlay: boolean;          // Play more cards of the same rank in one go
-    lastCardCall: boolean;       // Forget to call "Last card!" and pick up 2
-    noPowerFinish: boolean;      // Your last card can't be a power card
-    sevenRun: boolean;           // A 7 lets you play the rest of its suit
-    queenCover: 'suit' | 'any';  // Cover a Queen with the same suit, or with any card
-    twoDefence: 'two' | 'jack';  // A 2 is answered by a 2, or by a 2 or a Black / Red Jack
-    redJack: 'all' | 'one';      // A Red Jack cancels the whole pick-up, or one Black Jack
-}
-
-const defaultRules: GameRules = {
-    enableAttack2: true,
-    enableBlackJack: true,
-    enableSkip: true,
-    enableReverse: true,
-    enableQueenCover: true,
-    enableStacking: true,
-    enableAceSuit: true,
-    multiPlay: true,
-    lastCardCall: true,
-    noPowerFinish: false,
-    sevenRun: false,
-    queenCover: 'suit',
-    twoDefence: 'two',
-    redJack: 'all',
-};
-
-// v2: the card powers changed (Kings reverse, Queens are covered), so older saved choices are not reused.
-const RULES_STORAGE_KEY = 'jack-attack-custom-rules-v2';
-
-export const loadRules = (): GameRules => {
-    try {
-        const saved = localStorage.getItem(RULES_STORAGE_KEY);
-        if (saved) {
-            const parsed = JSON.parse(saved);
-            return {
-                ...defaultRules,
-                ...parsed,
-                queenCover: parsed.queenCover === 'any' ? 'any' : 'suit',
-                twoDefence: parsed.twoDefence === 'jack' ? 'jack' : 'two',
-                redJack: parsed.redJack === 'one' ? 'one' : 'all',
-            };
-        }
-    } catch (e) {
-        console.error('Failed to load rules:', e);
-    }
-    return defaultRules;
-};
-
-export const saveRules = (rules: GameRules): void => {
-    try {
-        localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify(rules));
-    } catch (e) {
-        console.error('Failed to save rules:', e);
-    }
-};
+import { GameRules, defaultRules } from '../core/ruleVariants';
 
 interface RuleToggleProps {
     label: string;
@@ -161,7 +99,6 @@ const CustomRulesModal: React.FC<CustomRulesModalProps> = ({ onClose, rules, onR
 
     const handleSave = () => {
         onRulesChange(localRules);
-        saveRules(localRules);
         onClose();
     };
 
@@ -201,7 +138,7 @@ const CustomRulesModal: React.FC<CustomRulesModalProps> = ({ onClose, rules, onR
                     </button>
 
                     <h3 className="text-2xl font-black text-center text-yellow-400">⚙️ Custom Rules</h3>
-                    <p className="text-sm text-purple-300 text-center mt-2">Choose which version of the rules you play</p>
+                    <p className="text-sm text-purple-300 text-center mt-2">Build your own version. It’s kept as “My rules”</p>
                 </div>
 
                 {/* Scrollable Content */}
@@ -293,4 +230,3 @@ const CustomRulesModal: React.FC<CustomRulesModalProps> = ({ onClose, rules, onR
 };
 
 export default CustomRulesModal;
-export { defaultRules };

@@ -63,9 +63,14 @@ export interface TournamentConfig {
 }
 
 // A turn in which the player may keep playing: more cards of `rank`, or (after a 7) more of `suit`.
+// The other three only happen in the ready-made variants.
 export interface PlayChain {
   rank?: Rank;
   suit?: Suit;
+  run?: boolean;        // The next number up or down in the same suit
+  direction?: 1 | -1;   // Which way play was going before the run began
+  drawn?: string;       // Only the card just drawn (its id)
+  named?: boolean;      // A card of the suit just named
 }
 
 // 7. Define the full Game State
@@ -85,6 +90,8 @@ export interface GameState {
   pendingSuitChoice: boolean;      // Ace played - waiting for the player to name a suit
   chosenSuit: Suit | null;         // The suit named with an Ace
   pendingSkip?: boolean;           // 8 played - the current player plays an 8 or misses this go
+  skipCount?: number;              // How many skip cards are waiting (only counted up where they add)
+  misses?: Record<string, number>; // Goes each player still has to miss
   chain?: PlayChain | null;        // The current player may keep playing (more of a rank, or a 7's suit)
   lastCardCall?: string | null;    // Player who called "Last card!" this turn
   peekingCard: Card | null;        // 7 played - showing one opponent card

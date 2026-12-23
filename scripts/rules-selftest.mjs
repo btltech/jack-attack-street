@@ -15,6 +15,7 @@ const load = async (entry, name) => {
 const G = await load('core/game.ts', 'game.mjs');
 const R = await load('core/roomEngine.ts', 'room.mjs');
 const T = await load('core/types.ts', 'types.mjs');
+const V = await load('core/ruleVariants.ts', 'variants.mjs');
 const { Suit, Rank, Difficulty, GameMode } = T;
 
 let n = 0;
@@ -294,19 +295,274 @@ const versions = [
   { multiPlay: false, lastCardCall: false, enableAceSuit: false },
   { enableSkip: false, enableStacking: false, sevenRun: true, twoDefence: 'jack', redJack: 'one' },
 ];
+const rulesOf = (id) => V.RULE_VARIANTS.find(v => v.id === id).rules;
+test('ready-made variants: Jack Attack is the standard rules, and each is found again after saving', () => {
+  assert.deepEqual(V.RULE_VARIANTS[0].rules, V.defaultRules);
+  assert.equal(new Set(V.RULE_VARIANTS.map(v => JSON.stringify(v.rules))).size, 8, 'all different');
+  for (const v of V.RULE_VARIANTS) {
+    assert.equal(V.matchVariant(JSON.parse(JSON.stringify(v.rules))).id, v.id);
+    assert.ok(v.howTo.length >= 6 && V.powerLines(v.rules).length >= 4);
+  }
+  assert.equal(V.matchVariant({ ...V.defaultRules, enableReverse: false }), null, 'a player\'s own mix matches none');
+  assert.deepEqual(V.customPart(rulesOf('irish')).skipRank, undefined, 'variant-only rules never leak into Custom Rules');
+});
+const powers = (id) => Object.fromEntries(G.createDeck().map(x => [x.rank + x.suit, G.cardPower(x, rulesOf(id))]).filter(([, p]) => p)
+  .map(([k, p]) => [k, p.kind + (p.amount ?? '')]));
+const expected = (ranks, extra = {}) => {
+  const out = {};
+  for (const [r, kind] of Object.entries(ranks)) for (const s of Object.values(Suit)) out[r + s] = kind;
+  return { ...out, ...extra };
+};
+const JACKS = (n) => ({ 'J♠': `pickup${n}`, 'J♣': `pickup${n}`, 'J♥': 'cancel', 'J♦': 'cancel' });
+test('every variant gives powers to exactly the cards its source lists', () => {
+  assert.deepEqual(powers('classic'), expected({ 2: 'pickup2', 8: 'skip', Q: 'cover', K: 'reverse', A: 'wild' }, JACKS(5)));
+  assert.deepEqual(powers('blackjack'), expected({ 2: 'pickup2', 7: 'run', 8: 'skip', Q: 'cover', K: 'reverse', A: 'wild' }, JACKS(5)));
+  assert.deepEqual(powers('switch'), expected({ 2: 'pickup2', 7: 'run', 8: 'skip', 10: 'reverse', A: 'wild' }, { ...JACKS(5), 'Q♠': 'swap', 'Q♣': 'swap' }));
+  assert.deepEqual(powers('twofour'), expected({ 2: 'pickup2', 4: 'pickup4', 8: 'skip', A: 'wild' }, JACKS(7)));
+  assert.deepEqual(powers('irish'), expected({ 2: 'pickup2', 7: 'skip', J: 'reverse', A: 'wild' }, { 'K♥': 'pickup7' }));
+  assert.deepEqual(powers('j28'), expected({ 2: 'pickup2', 8: 'skip', J: 'wild' }, { 'A♥': 'pickup5', 'A♠': 'cancel' }));
+  assert.deepEqual(powers('taketwo'), expected({ 2: 'pickup2', 8: 'skip', J: 'reverse', A: 'wild' }));
+  assert.deepEqual(powers('crazy8'), expected({ 2: 'pickup2', 8: 'wild', Q: 'skip', A: 'reverse' }));
+});
+test('variants deal the right number of cards, and never start on a power card', () => {
+  const dealt = (id, n) => G.createNewGame(n, Difficulty.Medium, GameMode.VsBot, undefined, undefined, rulesOf(id)).players[n - 1].hand.length;
+  for (const id of ['classic', 'blackjack', 'switch', 'twofour', 'irish', 'j28']) assert.equal(dealt(id, 4), 7);
+  assert.equal(dealt('taketwo', 2), 5);
+  assert.deepEqual([dealt('crazy8', 2), dealt('crazy8', 3), dealt('crazy8', 4)], [7, 5, 5]);
+  for (const v of V.RULE_VARIANTS) for (let i = 0; i < 100; i++) {
+    const g = G.createNewGame(3, Difficulty.Medium, GameMode.VsBot, undefined, undefined, v.rules);
+    assert.equal(G.isPowerCard(g.discardPile[0], v.rules), false);
+  }
+});
+const { Two, Three, Four, Five, Six, Seven, Eight, Nine, Ten, Jack, Queen, King, Ace } = Rank;
+const start = (id, mine, top, extra = {}, others = [filler(), filler()]) => table([mine, ...others], top, { rulesId: id, ...extra });
+const play = (g, card) => {
+  const mine = g.players[g.currentPlayerIndex].hand.find(x => x.rank === card.rank && x.suit === card.suit);
+  assert.ok(mine && G.canPlay(g, mine, rulesOf(g.rulesId)), `${card.rank}${card.suit} should be playable`);
+  return G.playCard(g, mine.id, rulesOf(g.rulesId));
+};
+const deck = (g) => G.drawCard(g, rulesOf(g.rulesId));
+const can = (g, card) => G.canPlay(g, card, rulesOf(g.rulesId));
+const spare = [c(Three, D), c(Six, C)];
+
+test('Black Jack: a run goes up or down in one suit, and only its last card counts', () => {
+  let g = start('blackjack', [c(Two, H), c(Three, H), c(Four, H), c(Six, H), c(Four, S), ...spare], c(Nine, H));
+  g = play(g, c(Two, H));
+  assert.equal(g.pendingPickup, 2);
+  assert.equal(can(g, c(Six, H)), false, 'no skipping numbers');
+  g = play(g, c(Three, H));
+  assert.equal(g.pendingPickup, 0, 'the covered 2 no longer counts');
+  assert.equal(can(g, c(Four, S)), false);
+  assert.equal(can(g, c(Three, D)), false, 'no doubles here');
+  g = play(g, c(Four, H));
+  assert.equal(g.currentPlayerIndex, 1, 'nothing left to add');
+});
+test('Black Jack: a King covered in a run does not reverse; left on top it does', () => {
+  const g = play(start('blackjack', [c(King, H), c(Queen, H), ...spare], c(Nine, H)), c(King, H));
+  assert.equal(g.direction, -1);
+  assert.equal(deck(g).currentPlayerIndex, 2);
+  const q = play(g, c(Queen, H));
+  assert.equal(q.direction, 1);
+  assert.equal(q.coverRequired, true);
+  assert.equal(play(q, c(Six, C)).currentPlayerIndex, 1, 'any card covers a Queen');
+});
+test('Black Jack: a 2 is answered by a 2 or Black Jack, and cancelled by a Red Jack or an Ace', () => {
+  const at = (card) => start('blackjack', [card, ...spare], c(Two, H), { pendingPickup: 4 });
+  assert.equal(play(at(c(Two, S)), c(Two, S)).pendingPickup, 6);
+  assert.equal(play(at(c(Jack, S)), c(Jack, S)).pendingPickup, 9);
+  const red = play(at(c(Jack, D)), c(Jack, D));
+  assert.deepEqual([red.pendingPickup, red.players[0].hand.length, red.currentPlayerIndex], [0, 2, 1]);
+  const ace = play(at(c(Ace, S)), c(Ace, S));
+  assert.deepEqual([ace.pendingPickup, ace.pendingSuitChoice], [0, true]);
+  assert.equal(can(at(c(Three, H)), c(Three, H)), false);
+});
+test('Black Jack: an Ace cannot stop a Black Jack; a Red Jack cancels one and you pick up the rest', () => {
+  const g = start('blackjack', [c(Jack, D), c(Ace, S), ...spare], c(Jack, S), { pendingPickup: 10 });
+  assert.equal(can(g, c(Ace, S)), false);
+  const next = play(g, c(Jack, D));
+  assert.deepEqual([next.pendingPickup, next.players[0].hand.length, next.currentPlayerIndex], [0, 8, 1]);
+});
+test('Black Jack: a card that answers an attack stays on top (no run over it)', () => {
+  const g = play(start('blackjack', [c(Two, S), c(Three, S), ...spare], c(Two, H), { pendingPickup: 2 }), c(Two, S));
+  assert.deepEqual([g.pendingPickup, g.currentPlayerIndex], [4, 1]);
+});
+test('Black Jack: a 7 plays the rest of its suit', () => {
+  let g = play(start('blackjack', [c(Seven, H), c(Three, H), c(Ten, H), ...spare], c(Nine, H)), c(Seven, H));
+  assert.deepEqual(g.chain, { suit: H });
+  g = play(play(g, c(Three, H)), c(Ten, H));
+  assert.equal(g.currentPlayerIndex, 1);
+});
+test('Switch: an 8 skips and cannot be passed on; two 8s still skip one player', () => {
+  const g = start('switch', [c(Eight, H), c(Eight, S), ...spare], c(Nine, H), {}, [[c(Eight, D), c(Five, C)], filler()]);
+  const one = play(g, c(Eight, H));
+  assert.equal(one.currentPlayerIndex, 0, 'may add the other 8');
+  assert.equal(deck(one).currentPlayerIndex, 2);
+  assert.equal(play(one, c(Eight, S)).currentPlayerIndex, 2);
+  assert.match(play(one, c(Eight, S)).lastAction, /misses a go/);
+});
+test('Switch: 10 reverses, and with two players you go again', () => {
+  assert.equal(play(start('switch', [c(Ten, H), ...spare], c(Nine, H)), c(Ten, H)).currentPlayerIndex, 2);
+  assert.equal(play(start('switch', [c(Ten, H), ...spare], c(Nine, H), {}, [filler()]), c(Ten, H)).currentPlayerIndex, 0);
+  assert.equal(play(start('switch', [c(King, H), ...spare], c(Nine, H)), c(King, H)).direction, 1, 'Kings are plain');
+});
+test('Switch: a Black Queen swaps with the player on your left, whichever way play goes; Red Queens are plain', () => {
+  const left = [c(Five, C)];
+  const g = start('switch', [c(Queen, S), ...spare], c(Nine, S), { direction: -1 }, [left, filler()]);
+  const next = play(g, c(Queen, S));
+  assert.deepEqual(next.players[0].hand.map(x => x.id), left.map(x => x.id), 'no Last card penalty for a hand you were given');
+  assert.deepEqual(next.players[1].hand.map(x => x.id).sort(), spare.map(x => x.id).sort());
+  assert.deepEqual(next.players[2].hand.length, 3);
+  assert.equal(next.currentPlayerIndex, 2);
+  const red = play(start('switch', [c(Queen, H), ...spare], c(Nine, H)), c(Queen, H));
+  assert.deepEqual([red.coverRequired, red.players[0].hand.length], [false, 2]);
+});
+test('Switch: a last Black Queen wins instead of swapping', () => {
+  const g = play(start('switch', [c(Queen, S)], c(Nine, S)), c(Queen, S));
+  assert.equal(g.winnerId, g.players[0].id);
+});
+test('Switch: powers played after a 7 do nothing', () => {
+  let g = play(start('switch', [c(Seven, H), c(Two, H), c(Four, D), ...spare], c(Nine, H)), c(Seven, H));
+  g = play(g, c(Two, H));
+  assert.deepEqual([g.pendingPickup, g.currentPlayerIndex, g.discardPile.at(-1).rank], [0, 1, Two]);
+  let a = play(start('switch', [c(Seven, H), c(Ace, H), ...spare], c(Nine, H)), c(Seven, H));
+  a = play(a, c(Ace, H));
+  assert.deepEqual([a.pendingSuitChoice, a.currentPlayerIndex], [false, 1]);
+});
+test('Switch: you cannot go out on an Ace; you draw one and carry on', () => {
+  let g = play(start('switch', [c(Ace, S)], c(Nine, H)), c(Ace, S));
+  assert.deepEqual([g.winnerId, g.players[0].hand.length, g.pendingSuitChoice], [null, 1, true]);
+  g = G.chooseSuit(g, D, rulesOf('switch'));
+  assert.deepEqual([g.players[0].hand.length, g.currentPlayerIndex, g.chosenSuit], [1, 1, D]);
+});
+test('Switch: only a 2 answers a 2; Red Jacks cancel one each and the rest is picked up', () => {
+  assert.equal(can(start('switch', filler(), c(Two, H), { pendingPickup: 2 }), c(Jack, S)), false);
+  const g = start('switch', [c(Jack, D), c(Jack, H), ...spare], c(Jack, S), { pendingPickup: 10 });
+  const one = play(g, c(Jack, D));
+  assert.deepEqual([one.pendingPickup, one.currentPlayerIndex], [5, 0]);
+  assert.equal(deck(one).players[0].hand.length, 8);
+  assert.deepEqual([play(one, c(Jack, H)).players[0].hand.length, play(one, c(Jack, H)).pendingPickup], [2, 0]);
+});
+test('Two Four Jacks: 4s stack to 8, and only a 4 answers a 4', () => {
+  const g = play(start('twofour', [c(Four, H), c(Four, S), ...spare], c(Nine, H)), c(Four, H));
+  assert.deepEqual([g.pendingPickup, g.currentPlayerIndex], [4, 1], 'one card a go');
+  assert.equal(can(g, c(Two, H)), false);
+  assert.equal(play(g, c(Four, C)).pendingPickup, 8);
+});
+test('Two Four Jacks: a Black Jack is 7 and only a Red Jack stops it', () => {
+  const g = play(start('twofour', [c(Jack, S), ...spare], c(Nine, S), {}, [[c(Jack, C), c(Jack, H), c(Five, C)], filler()]), c(Jack, S));
+  assert.equal(g.pendingPickup, 7);
+  assert.equal(can(g, c(Jack, C)), false);
+  assert.equal(play(g, c(Jack, H)).pendingPickup, 0);
+  assert.equal(deck(g).players[1].hand.length, 10);
+});
+test('Two Four Jacks: a drawn card that fits may be played or kept; one that does not ends your go', () => {
+  const g = start('twofour', [c(Five, C), ...spare], c(Nine, H));
+  const fits = deck({ ...g, deck: [c(Six, S), c(Ten, H)] });
+  assert.equal(fits.currentPlayerIndex, 0);
+  assert.equal(can(fits, c(Six, C)), false, 'only the drawn card');
+  assert.equal(play(fits, c(Ten, H)).currentPlayerIndex, 1);
+  const kept = deck(fits);
+  assert.deepEqual([kept.currentPlayerIndex, kept.players[0].hand.length, kept.pendingPickup], [1, 4, 0]);
+  assert.equal(deck({ ...g, deck: [c(Six, S)] }).currentPlayerIndex, 1);
+  const pay = deck({ ...g, deck: [c(Ten, H), c(Two, S)], discardPile: [c(Two, H)], pendingPickup: 2 });
+  assert.equal(pay.currentPlayerIndex, 1, 'never after a pick-up');
+});
+test('Two Four Jacks: keeping a drawn card never replays the power on the pile', () => {
+  const kept = deck(deck({ ...start('twofour', [c(Five, C), ...spare], c(Eight, H)), deck: [c(Ten, H)] }));
+  assert.deepEqual([kept.currentPlayerIndex, kept.misses?.[kept.players[1].id] ?? 0], [1, 0]);
+});
+test('Irish Switch: the King of Hearts is 7, only the 2 of Hearts answers it, then any 2 carries it on', () => {
+  const g = play(start('irish', [c(King, H), ...spare], c(Nine, H), {}, [[c(Two, H), c(Two, S), c(King, S)], [c(Two, C), c(Five, C)]]), c(King, H));
+  assert.equal(g.pendingPickup, 7);
+  assert.deepEqual([can(g, c(Two, S)), can(g, c(King, S))], [false, false]);
+  const nine = play(g, c(Two, H));
+  assert.equal(nine.pendingPickup, 9);
+  assert.equal(play(nine, c(Two, C)).pendingPickup, 11);
+  assert.equal(play(start('irish', [c(King, S), ...spare], c(Nine, S)), c(King, S)).pendingPickup, 0);
+});
+test('Irish Switch: a 7 skips and is passed on by a 7; an 8 is plain', () => {
+  const g = play(start('irish', [c(Seven, H), ...spare], c(Nine, H), {}, [[c(Seven, S), c(Eight, H)], filler()]), c(Seven, H));
+  assert.deepEqual([g.pendingSkip, can(g, c(Eight, H)), can(g, c(Seven, S))], [true, false, true]);
+  assert.equal(deck(g).currentPlayerIndex, 2);
+});
+test('Irish Switch: several Jacks at once, but no other doubles; the Ace has to match', () => {
+  const g = play(start('irish', [c(Jack, H), c(Jack, S), ...spare], c(Nine, H)), c(Jack, H));
+  assert.deepEqual([g.currentPlayerIndex, g.direction], [0, -1]);
+  assert.deepEqual([play(g, c(Jack, S)).currentPlayerIndex, play(g, c(Jack, S)).direction], [1, 1]);
+  assert.equal(play(start('irish', [c(Five, H), c(Five, S), ...spare], c(Nine, H)), c(Five, H)).currentPlayerIndex, 1);
+  const t = start('irish', filler(), c(Nine, H));
+  assert.deepEqual([can(t, c(Ace, S)), can(t, c(Ace, H))], [false, true]);
+});
+test('J28: runs and sets mix, as in the 9-9-8-7-7 example', () => {
+  let g = start('j28', [c(Nine, H), c(Nine, S), c(Eight, S), c(Seven, S), c(Seven, C), c(Three, D), c(Five, D)], c(Ten, H));
+  for (const x of [c(Nine, H), c(Nine, S), c(Eight, S), c(Seven, S), c(Seven, C)]) g = play(g, x);
+  assert.deepEqual([g.currentPlayerIndex, g.pendingSkip, g.players[0].hand.length], [1, false, 2]);
+});
+test('J28: a Jack goes on anything, names a suit, and that suit can be played straight away', () => {
+  let g = play(start('j28', [c(Jack, S), c(Five, D), c(Four, D), ...spare], c(Nine, H)), c(Jack, S));
+  g = G.chooseSuit(g, D, rulesOf('j28'));
+  assert.deepEqual([g.currentPlayerIndex, can(g, c(Six, C)), can(g, c(Five, D))], [0, false, true]);
+  assert.equal(deck(g).currentPlayerIndex, 1);
+  assert.equal(deck(g).chosenSuit, D);
+  assert.equal(play(play(play(g, c(Five, D)), c(Four, D)), c(Three, D)).currentPlayerIndex, 1);
+  assert.equal(can(start('j28', filler(), c(Two, H), { pendingPickup: 2 }), c(Jack, S)), false);
+});
+test('J28: you miss one go for every 8 played', () => {
+  const g = play(play(start('j28', [c(Eight, H), c(Eight, S), ...spare], c(Two, H)), c(Eight, H)), c(Eight, S));
+  assert.equal(g.pendingSkip, true);
+  let m = deck(g);
+  assert.equal(m.currentPlayerIndex, 2, 'first go missed');
+  m = deck({ ...m, deck: [c(Four, H)] });
+  m = deck({ ...m, deck: [c(Four, H)] });
+  assert.equal(m.currentPlayerIndex, 2, 'the second go is missed too');
+  m = deck({ ...m, deck: [c(Four, H)] });
+  m = deck({ ...m, deck: [c(Four, H)] });
+  assert.equal(m.currentPlayerIndex, 1, 'then they are back in');
+});
+test('J28: the Ace of Hearts is 5, and only the Ace of Spades cancels it', () => {
+  const g = play(start('j28', [c(Ace, H), ...spare], c(Nine, H), {}, [[c(Ace, S), c(Ace, D), c(Five, C)], filler()]), c(Ace, H));
+  assert.deepEqual([g.pendingPickup, can(g, c(Ace, D))], [5, false]);
+  assert.equal(play(g, c(Ace, S)).pendingPickup, 0);
+});
+test('J28: no finishing on a Jack, 2 or 8', () => {
+  for (const r of [Jack, Two, Eight]) assert.equal(can(start('j28', [c(r, H)], c(Nine, H)), c(r, H)), false);
+  for (const r of [Ace, King, Seven]) assert.equal(can(start('j28', [c(r, H)], c(Nine, H)), c(r, H)), true);
+});
+test('Take Two: stuck means two cards, an 8 skips, a Jack reverses, no finishing on a trick card', () => {
+  assert.equal(deck(start('taketwo', filler(), c(Nine, S))).players[0].hand.length, 5);
+  assert.equal(play(start('taketwo', [c(Eight, H), ...spare], c(Nine, H)), c(Eight, H)).currentPlayerIndex, 2);
+  assert.equal(play(start('taketwo', [c(Jack, S), ...spare], c(Nine, S)), c(Jack, S)).direction, -1);
+  for (const r of [Two, Eight, Jack, Ace]) assert.equal(can(start('taketwo', [c(r, H)], c(Nine, H)), c(r, H)), false);
+  assert.equal(can(start('taketwo', [c(King, H)], c(Nine, H)), c(King, H)), true);
+});
+test('Crazy Eights: 8 is wild but not on a 2, a Queen skips, an Ace reverses except with two players', () => {
+  const g = play(start('crazy8', [c(Eight, S), ...spare], c(Nine, H)), c(Eight, S));
+  assert.equal(g.pendingSuitChoice, true);
+  assert.equal(G.chooseSuit(g, C, rulesOf('crazy8')).currentPlayerIndex, 1);
+  assert.equal(can(start('crazy8', filler(), c(Two, H), { pendingPickup: 2 }), c(Eight, H)), false);
+  assert.equal(play(start('crazy8', [c(Queen, H), ...spare], c(Nine, H)), c(Queen, H)).currentPlayerIndex, 2);
+  assert.equal(play(start('crazy8', [c(Queen, H), ...spare], c(Nine, H), {}, [filler()]), c(Queen, H)).currentPlayerIndex, 0);
+  assert.equal(play(start('crazy8', [c(Ace, H), ...spare], c(Nine, H)), c(Ace, H)).currentPlayerIndex, 2);
+  assert.equal(play(start('crazy8', [c(Ace, H), ...spare], c(Nine, H), {}, [filler()]), c(Ace, H)).currentPlayerIndex, 1);
+  assert.equal(play(start('crazy8', [c(Two, H)], c(Nine, H)), c(Two, H)).winnerId !== null, true, 'any last card wins');
+});
+versions.push(...V.RULE_VARIANTS.slice(1).map(v => v.rules));
+
 let games = 0;
 for (const rules of versions) {
   for (const players of [2, 3, 4]) {
     for (let k = 0; k < 40; k++) {
-      let g = G.createNewGame(players, [Difficulty.Easy, Difficulty.Medium, Difficulty.Hard][k % 3], GameMode.LocalMultiplayer);
+      let g = G.createNewGame(players, [Difficulty.Easy, Difficulty.Medium, Difficulty.Hard][k % 3], GameMode.LocalMultiplayer, undefined, undefined, rules);
       g.showPassScreen = false;
+      // In the one-card-a-go variants, someone who never calls "Last card" can hardly ever win: let the seats call.
+      if (rules?.variant) g.players.forEach(p => { p.isBot = true; });
       let turns = 0;
       // Easy bots play at random, and about 1 game in 5,000 runs past 4,000 turns before ending
       while (!g.winnerId && turns++ < 20000) {
         const before = g.players.reduce((t, p) => t + p.hand.length, 0) + g.deck.length + g.discardPile.length;
         assert.equal(before, 52, 'cards are conserved');
         if (g.pendingSuitChoice) {
-          assert.ok(rules?.enableAceSuit !== false && g.discardPile.at(-1).rank === Rank.Ace, 'only an Ace asks for a suit');
+          assert.ok(rules?.enableAceSuit !== false && g.discardPile.at(-1).rank === G.wildRank(rules), 'only the suit changer asks for a suit');
           g = G.botChooseSuit(g, rules);
           continue;
         }
@@ -314,8 +570,8 @@ for (const rules of versions) {
         if (d.action === 'play') {
           const card = g.players[g.currentPlayerIndex].hand.find(x => x.id === d.cardId);
           assert.ok(card && G.canPlay(g, card, rules), 'bot plays only legal cards');
-          if (rules?.noPowerFinish && g.players[g.currentPlayerIndex].hand.length === 1) {
-            assert.equal(G.isPowerCard(card, rules), false, 'never finishes on a power card');
+          if (g.players[g.currentPlayerIndex].hand.length === 1) {
+            assert.equal(G.cantFinishOn(card, rules), false, 'never finishes on a card these rules forbid');
           }
           g = G.playCard(g, d.cardId, rules);
         } else {
@@ -324,7 +580,7 @@ for (const rules of versions) {
         assert.equal(g.pendingSwap, false);
         assert.ok(!(g.pendingSkip && g.pendingPickup > 0), 'a skip and a pick-up never stack up together');
         if (g.chain) assert.equal(g.pendingSuitChoice, false);
-        if (rules?.multiPlay === false && !rules?.sevenRun) assert.equal(g.chain ?? null, null);
+        if (rules?.multiPlay === false && !rules?.sevenRun && !rules?.playDrawn) assert.equal(g.chain ?? null, null);
       }
       assert.ok(g.winnerId, `game finishes (${players} players, ${JSON.stringify(rules)})`);
       games++;

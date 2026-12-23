@@ -56,7 +56,7 @@ Each player is dealt 7 cards and the first to get rid of them all wins. The rule
 - **Black Jack** (J♠ / J♣) makes the next player pick up 5, and stacks. **Red Jack** (J♥ / J♦) cancels a Black Jack attack.
 - **8** makes the next player miss a go. **2** makes the next player pick up 2, and stacks. Version choice: `twoDefence: 'jack'` lets a Black Jack (adds 5) or Red Jack (cancels it) answer a 2 as well.
 
-Offline games read these choices from Custom Rules; online rooms and the Daily Seed Challenge always use the defaults (Queen covered by the same suit, a 2 answered by a 2). `npm run test:rules` checks every rule and plays 480 whole bot games in all four versions.
+Offline games use a ready-made variant (`core/ruleVariants.ts`) or the player's own Custom Rules; online rooms and the Daily Seed Challenge always use the defaults (Queen covered by the same suit, a 2 answered by a 2). Besides our own Jack Attack, the variants are documented versions of the game: Black Jack, Switch, Two Four Jacks, Irish Switch, Jacks Twos and Eights, Take Two and Crazy Eights. Their sources are listed at the top of that file; only add a variant that has one. `cardPower()` in `core/game.ts` decides what each card does. `npm run test:rules` checks every rule and plays whole bot games in every version.
 
 ## Street Dice
 
