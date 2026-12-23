@@ -7,7 +7,8 @@ import type { Deal, Round } from './engine';
 
 type Run = { choices: number[]; revealed: boolean };
 const emptyRun = (): Run => ({ choices: [], revealed: false });
-const storageKey = 'market-margin-v1';
+// Goes up with the seed in engine.ts: choices saved against older deals can't be scored on new ones.
+const storageKey = 'market-margin-v2';
 
 function dailyRun(day: string): Run {
   try {
@@ -258,11 +259,12 @@ export function MarketApp() {
               const winner = bestDeal(round);
               const chosen = run.choices[roundIndex];
               const difference = settle(round.deals[winner])[round.objective] - settle(round.deals[chosen])[round.objective];
+              const cashPick = bestDeal({ ...round, objective: 'cash' });
               return <div className="feedback" ref={feedback} tabIndex={-1} role="status">
                 <strong>{winner === chosen ? 'You picked the best deal.' : `Deal ${letters[winner]} was ${money(difference)} better.`}</strong>
                 <span>{round.objective === 'cash'
                   ? 'Cash is sales minus everything you paid out today.'
-                  : 'Trading profit adds the cost of unsold stock back to today’s cash result.'}</span>
+                  : `Deal ${letters[cashPick]} left the most cash today, but Deal ${letters[winner]} made more profit: its unsold stock is still worth what you paid for it.`}</span>
               </div>;
             })()}
             {mode === 'daily' && <ReminderCard context="menu" refreshKey={streakVersion} />}

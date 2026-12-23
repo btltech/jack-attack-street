@@ -90,11 +90,11 @@ const Corner: React.FC<CornerProps> = ({ colour, player, active, right, dice }) 
   const home = player.tokens.filter(t => t === HOME).length;
   return (
     <div
-      className={`relative flex items-center gap-2 sm:gap-3 rounded-2xl px-2 py-1.5 sm:px-3 sm:py-2 border-2 transition-all duration-300 ${right ? 'flex-row-reverse text-right' : ''} ${active ? 'bg-white/[0.14]' : 'bg-white/[0.05] border-white/10'}`}
+      className={`relative flex items-center gap-1.5 sm:gap-3 rounded-2xl px-1.5 py-1.5 sm:px-3 sm:py-2 border-2 transition-all duration-300 ${right ? 'flex-row-reverse text-right' : ''} ${active ? 'bg-white/[0.14]' : 'bg-white/[0.05] border-white/10'}`}
       style={active ? { borderColor: COLOUR_HEX[colour], boxShadow: `0 0 22px ${COLOUR_HEX[colour]}88` } : undefined}
     >
       <div
-        className={`shrink-0 w-9 h-9 sm:w-12 sm:h-12 rounded-full grid place-items-center text-lg sm:text-2xl border-[3px] border-white/90 ${active ? 'ludo-pop' : ''}`}
+        className={`shrink-0 w-8 h-8 sm:w-12 sm:h-12 rounded-full grid place-items-center text-base sm:text-2xl border-[3px] border-white/90 ${active ? 'ludo-pop' : ''}`}
         style={{ background: `radial-gradient(circle at 35% 30%, ${COLOUR_LIGHT[colour]}, ${COLOUR_HEX[colour]} 55%, ${COLOUR_DARK[colour]})` }}
         aria-hidden="true"
       >
@@ -102,9 +102,9 @@ const Corner: React.FC<CornerProps> = ({ colour, player, active, right, dice }) 
       </div>
       <div className="min-w-0 flex-1">
         <div className="font-display font-black text-[13px] sm:text-base leading-tight truncate">{player.name}</div>
-        <div className={`flex gap-1 mt-1 ${right ? 'justify-end' : ''}`} aria-label={`${home} of 4 tokens home`} role="img">
+        <div className={`flex gap-0.5 sm:gap-1 mt-1 ${right ? 'justify-end' : ''}`} aria-label={`${home} of 4 tokens home`} role="img">
           {player.tokens.map((t, i) => (
-            <span key={i} className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border-2"
+            <span key={i} className="shrink-0 w-2 h-2 sm:w-3 sm:h-3 rounded-full border-2"
               style={{
                 borderColor: t === YARD ? 'rgba(255,255,255,0.25)' : COLOUR_HEX[colour],
                 background: t === HOME ? COLOUR_HEX[colour] : 'transparent',
@@ -112,7 +112,7 @@ const Corner: React.FC<CornerProps> = ({ colour, player, active, right, dice }) 
           ))}
         </div>
       </div>
-      <div className={`flex gap-1.5 sm:gap-2 ${right ? 'flex-row-reverse' : ''}`}>{dice}</div>
+      <div className={`shrink-0 flex gap-1 sm:gap-2 ${right ? 'flex-row-reverse' : ''}`}>{dice}</div>
     </div>
   );
 };
@@ -403,7 +403,7 @@ const LudoApp: React.FC = () => {
       const faces = mine ?? Array(state.rules.twoDice ? 2 : 1).fill(null);
       const dice = faces.map((v: number | null, i: number) => <Die key={i} value={v} accent={colour} size={dieSize} />);
       return humanTurn ? (
-        <button onClick={doRoll} disabled={busy} aria-label="Roll the dice" className="flex gap-1.5 sm:gap-2 rounded-xl ludo-nudge">{dice}</button>
+        <button onClick={doRoll} disabled={busy} aria-label="Roll the dice" className="flex gap-1 sm:gap-2 rounded-xl ludo-nudge">{dice}</button>
       ) : dice;
     }
     // Someone else's last roll stays on show, faded.
